@@ -118,6 +118,15 @@ class MainActivity : Activity() {
             openChannelPage("https://teleportal.ua/ru/live-channels")
         }
 
+        addSectionTitle("О ПРИЛОЖЕНИИ")
+        addMenuButton("Информация о Teleportal TV") {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("TELEPORTAL TV")
+                .setMessage("Версия 0.3.0\\n\\nПрямой эфир, каталог шоу и HLS-плеер в одном приложении.\\n\\nСоздано для Android TV.")
+                .setPositiveButton("Закрыть", null)
+                .show()
+        }
+
         root.isFocusableInTouchMode = true
         root.requestFocus()
     }
