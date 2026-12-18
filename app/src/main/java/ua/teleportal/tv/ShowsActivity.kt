@@ -2,20 +2,27 @@ package ua.teleportal.tv
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
+import android.util.LruCache
 import android.view.Gravity
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 
 class ShowsActivity : Activity() {
     private val bg = Color.rgb(8, 12, 25)
@@ -23,6 +30,12 @@ class ShowsActivity : Activity() {
     private val accent = Color.rgb(20, 205, 235)
 
     private data class Genre(val title: String, val slug: String, val count: Int)
+    private data class CatalogItem(val url: String, val title: String, val imageUrl: String)
+
+    private val imageExecutor = Executors.newFixedThreadPool(3)
+    private val imageCache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
     private val genres = listOf(
         Genre("Реалити", "realiti", 35), Genre("Юмор", "gumor", 19),
         Genre("Игры", "igry", 19), Genre("Семья и социальные истории", "simya-ta-sotsialni-istoriyi", 16),
@@ -97,12 +110,32 @@ class ShowsActivity : Activity() {
                         val script = """
                             (function() {
                               const links = Array.from(document.querySelectorAll('a[href]'))
-                                .map(a => ({
-                                  url: a.href,
-                                  title: (a.innerText || a.getAttribute('aria-label') ||
-                                    a.getAttribute('title') ||
-                                    (a.querySelector('img') && a.querySelector('img').alt) || '').trim()
-                                }));
+                                .map(a => {
+                                  const card = a.closest('article, li, [class*="card"], [class*="item"]');
+                                  const img = a.querySelector('img') || (card && card.querySelector('img'));
+                                  let imageUrl = '';
+                                  if (img) {
+                                    imageUrl = img.currentSrc || img.getAttribute('src') ||
+                                      img.getAttribute('data-src') || img.getAttribute('data-original') ||
+                                      img.getAttribute('data-lazy-src') || '';
+                                    if ((!imageUrl || imageUrl.startsWith('data:')) && img.getAttribute('srcset')) {
+                                      const candidates = img.getAttribute('srcset').split(',');
+                                      imageUrl = candidates[candidates.length - 1].trim().split(/\\s+/)[0];
+                                    }
+                                  }
+                                  if (!imageUrl && card) {
+                                    const bg = window.getComputedStyle(card).backgroundImage;
+                                    const match = bg && bg.match(/url\\(["']?(.*?)["']?\\)/);
+                                    if (match) imageUrl = match[1];
+                                  }
+                                  try { if (imageUrl) imageUrl = new URL(imageUrl, document.baseURI).href; } catch (_) { imageUrl = ''; }
+                                  return {
+                                    url: a.href,
+                                    title: (a.innerText || a.getAttribute('aria-label') ||
+                                      a.getAttribute('title') || (img && img.alt) || '').trim(),
+                                    imageUrl: imageUrl
+                                  };
+                                });
                               if (window.ShowsBridge) {
                                 ShowsBridge.onItems(JSON.stringify(links));
                               }
@@ -166,7 +199,7 @@ class ShowsActivity : Activity() {
 
     private fun showItems(json: String) {
         if (currentUrl == "https://teleportal.ua/ru/show" && !showAllRequested) return
-        val items = LinkedHashMap<String, String>()
+        val items = LinkedHashMap<String, CatalogItem>()
         try {
             val array = JSONArray(json)
             for (i in 0 until array.length()) {
@@ -187,7 +220,8 @@ class ShowsActivity : Activity() {
                 if (pathDepth != expectedDepth) continue
 
                 val title = item.optString("title").replace(Regex("\\s+"), " ").trim()
-                if (title.isNotBlank()) items.putIfAbsent(url, title)
+                val imageUrl = item.optString("imageUrl").trim()
+                if (title.isNotBlank()) items.putIfAbsent(url, CatalogItem(url, title, imageUrl))
             }
         } catch (_: Exception) { }
 
@@ -207,8 +241,9 @@ class ShowsActivity : Activity() {
             return
         }
 
-        items.forEach { (url, title) ->
-            addButton(list, title) {
+        items.forEach { (_, item) ->
+            addCatalogItem(list, item) {
+                val url = item.url
                 val path = android.net.Uri.parse(url).path.orEmpty().lowercase()
                 val last = android.net.Uri.parse(url).lastPathSegment.orEmpty().lowercase()
                 val isEpisode = last.contains("vypusk") || last.contains("vipusk") ||
@@ -219,6 +254,77 @@ class ShowsActivity : Activity() {
                 } else {
                     navigate(url)
                 }
+            }
+        }
+    }
+
+
+    private fun addCatalogItem(parent: LinearLayout, item: CatalogItem, action: () -> Unit) {
+        if (item.imageUrl.isBlank()) {
+            addButton(parent, item.title, action)
+            return
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, 7)
+        }
+        val thumbnail = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(panel)
+            contentDescription = item.title
+        }
+        row.addView(thumbnail, LinearLayout.LayoutParams(182, 102).apply { rightMargin = 10 })
+        val button = Button(this).apply {
+            text = item.title
+            textSize = 17f
+            minHeight = 58
+            isAllCaps = false
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(22, 8, 22, 8)
+            setTextColor(Color.WHITE)
+            setBackgroundTintList(android.content.res.ColorStateList.valueOf(panel))
+            setOnFocusChangeListener { view, focused ->
+                view.setBackgroundTintList(android.content.res.ColorStateList.valueOf(if (focused) accent else panel))
+                (view as Button).setTextColor(if (focused) Color.BLACK else Color.WHITE)
+            }
+            setOnClickListener { action() }
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+        row.addView(button, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        parent.addView(row, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        loadThumbnail(item.imageUrl, thumbnail)
+    }
+
+    private fun loadThumbnail(imageUrl: String, target: ImageView) {
+        val cached = imageCache.get(imageUrl)
+        if (cached != null) {
+            target.setImageBitmap(cached)
+            return
+        }
+        target.tag = imageUrl
+        imageExecutor.execute {
+            var bitmap: Bitmap? = null
+            try {
+                val connection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 10000
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+                }
+                try {
+                    connection.inputStream.use { bitmap = BitmapFactory.decodeStream(it) }
+                } finally {
+                    connection.disconnect()
+                }
+                bitmap?.let { imageCache.put(imageUrl, it) }
+            } catch (_: Exception) { }
+            val result = bitmap
+            if (result != null) runOnUiThread {
+                if (target.tag == imageUrl) target.setImageBitmap(result)
             }
         }
     }
