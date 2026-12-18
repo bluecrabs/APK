@@ -23,9 +23,9 @@ import org.jsoup.Jsoup
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
-    private val bg = Color.rgb(16, 19, 27)
-    private val panel = Color.rgb(27, 36, 52)
-    private val accent = Color.rgb(86, 180, 255)
+    private val bg = Color.rgb(8, 12, 25)
+    private val panel = Color.rgb(20, 31, 53)
+    private val accent = Color.rgb(20, 205, 235)
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private lateinit var root: LinearLayout
@@ -57,13 +57,22 @@ class MainActivity : Activity() {
             textSize = 30f
             setTextColor(Color.WHITE)
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            letterSpacing = 0.06f
+        })
+        root.addView(TextView(this).apply {
+            text = "ТВОЙ МИР РАЗВЛЕЧЕНИЙ"
+            textSize = 13f
+            setTextColor(accent)
+            letterSpacing = 0.18f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(2, 2, 0, 12)
         })
 
         status = TextView(this).apply {
-            text = "Версия 0.2.0 • Каталог загружается…"
-            textSize = 16f
-            setTextColor(Color.LTGRAY)
-            setPadding(0, 8, 0, 18)
+            text = "Версия 0.3.0  •  Подключаемся к Teleportal…"
+            textSize = 15f
+            setTextColor(Color.rgb(190, 205, 225))
+            setPadding(0, 8, 0, 20)
         }
         root.addView(status)
 
@@ -228,8 +237,9 @@ class MainActivity : Activity() {
             text = title
             textSize = 13f
             setTextColor(accent)
+            letterSpacing = 0.10f
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 18, 0, 10)
+            setPadding(0, 22, 0, 12)
         })
     }
 
@@ -237,8 +247,10 @@ class MainActivity : Activity() {
         val button = Button(this).apply {
             text = title
             textSize = 17f
+            minHeight = 58
             isAllCaps = false
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(22, 8, 22, 8)
             setTextColor(Color.WHITE)
             setBackgroundTintList(android.content.res.ColorStateList.valueOf(panel))
             setOnFocusChangeListener { view, focused ->
