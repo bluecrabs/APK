@@ -86,7 +86,7 @@ class ShowsActivity : Activity() {
                     val path = android.net.Uri.parse(currentUrl).path.orEmpty().trimEnd('/')
                     val script = """
                         (function() {
-                          const base = "__BASE_PATH__";
+                          const base = __BASE_PATH__;
                           const links = Array.from(document.querySelectorAll('a[href]'))
                             .map(a => ({
                               url: a.href,
