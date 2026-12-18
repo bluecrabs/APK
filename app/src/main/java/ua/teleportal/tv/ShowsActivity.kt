@@ -112,21 +112,42 @@ class ShowsActivity : Activity() {
                               const links = Array.from(document.querySelectorAll('a[href]'))
                                 .map(a => {
                                   const card = a.closest('article, li, [class*="card"], [class*="item"]');
-                                  const img = a.querySelector('img') || (card && card.querySelector('img'));
+                                  const images = Array.from(new Set([
+                                    ...a.querySelectorAll('img'),
+                                    ...(card ? card.querySelectorAll('img') : [])
+                                  ]));
                                   let imageUrl = '';
-                                  if (img) {
-                                    imageUrl = img.currentSrc || img.getAttribute('src') ||
-                                      img.getAttribute('data-src') || img.getAttribute('data-original') ||
-                                      img.getAttribute('data-lazy-src') || '';
-                                    if ((!imageUrl || imageUrl.startsWith('data:')) && img.getAttribute('srcset')) {
-                                      const candidates = img.getAttribute('srcset').split(',');
-                                      imageUrl = candidates[candidates.length - 1].trim().split(/\s+/)[0];
+                                  const usable = value => {
+                                    if (!value) return '';
+                                    const candidate = String(value).trim().split(',')[0].trim().split(/\s+/)[0];
+                                    if (!candidate || /^(data:|blob:|about:)/i.test(candidate)) return '';
+                                    if (/(placeholder|no[-_]?image|transparent|spacer|blank\.gif)/i.test(candidate)) return '';
+                                    return candidate;
+                                  };
+                                  for (const img of images) {
+                                    const candidates = [
+                                      img.getAttribute('data-src'),
+                                      img.getAttribute('data-original'),
+                                      img.getAttribute('data-lazy-src'),
+                                      img.getAttribute('data-srcset'),
+                                      img.getAttribute('srcset'),
+                                      img.getAttribute('src'),
+                                      img.currentSrc
+                                    ];
+                                    for (const candidate of candidates) {
+                                      imageUrl = usable(candidate);
+                                      if (imageUrl) break;
                                     }
+                                    if (imageUrl) break;
                                   }
                                   if (!imageUrl && card) {
-                                    const bg = window.getComputedStyle(card).backgroundImage;
-                                    const match = bg && bg.match(/url\(["']?(.*?)["']?\)/);
-                                    if (match) imageUrl = match[1];
+                                    const nodes = [card, ...card.querySelectorAll('*')];
+                                    for (const node of nodes) {
+                                      const bg = window.getComputedStyle(node).backgroundImage;
+                                      const match = bg && bg.match(/url\(["']?(.*?)["']?\)/);
+                                      imageUrl = match ? usable(match[1]) : '';
+                                      if (imageUrl) break;
+                                    }
                                   }
                                   try { if (imageUrl) imageUrl = new URL(imageUrl, document.baseURI).href; } catch (_) { imageUrl = ''; }
                                   return {
