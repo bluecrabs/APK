@@ -139,7 +139,7 @@ class MainActivity : Activity() {
                     } else {
                         status.text = "Найдено страниц: ${items.size} • Android 9+"
                         items.forEach { (url, title) ->
-                            addMenuButton(title) { openChannelPage(url) }
+                            addMenuButton(title, channelContainer) { openChannelPage(url) }
                         }
                     }
                 }
@@ -175,7 +175,7 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun addMenuButton(title: String, action: () -> Unit) {
+    private fun addMenuButton(title: String, parent: LinearLayout = root, action: () -> Unit) {
         val button = Button(this).apply {
             text = title
             textSize = 17f
@@ -196,7 +196,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams.WRAP_CONTENT
         )
         lp.bottomMargin = 8
-        root.addView(button, lp)
+        parent.addView(button, lp)
     }
 
     override fun onDestroy() {
