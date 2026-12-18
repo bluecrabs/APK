@@ -73,7 +73,7 @@ class MainActivity : Activity() {
             setHintTextColor(Color.LTGRAY)
             setTextColor(Color.WHITE)
             textSize = 16f
-            singleLine = true
+            setSingleLine(true)
             setSelectAllOnFocus(true)
             isFocusable = true
             isFocusableInTouchMode = true
