@@ -83,35 +83,25 @@ class ShowsActivity : Activity() {
             }, "ShowsBridge")
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
-                    val path = android.net.Uri.parse(currentUrl).path.orEmpty().trimEnd('/')
-                    val script = """
-                        (function() {
-                          const base = __BASE_PATH__;
-                          const links = Array.from(document.querySelectorAll('a[href]'))
-                            .map(a => ({
-                              url: a.href,
-                              title: (a.innerText || a.getAttribute('aria-label') ||
-                                a.getAttribute('title') ||
-                                (a.querySelector('img') && a.querySelector('img').alt) || '').trim()
-                            }))
-                            .filter(x => {
-                              try {
-                                const u = new URL(x.url);
-                                const depth = u.pathname.split('/').filter(Boolean).length;
-                                const baseDepth = base.split('/').filter(Boolean).length;
-                                const isGenrePage = baseDepth === 3;
-                                const isDescendant = u.pathname.startsWith(base + '/');
-                                return u.hostname.endsWith('teleportal.ua') &&
-                                  u.pathname.startsWith('/ru/show/') &&
-                                  (isGenrePage ? depth >= 4 : isDescendant);
-                              } catch(e) { return false; }
-                            });
-                          ShowsBridge.onItems(JSON.stringify(links));
-                        })();
-                    """.trimIndent().replace("__BASE_PATH__", JSONObject.quote(path))
-                    view.evaluateJavascript(script, null)
-                }
-            }
+                    view.postDelayed({
+                        if (isFinishing || isDestroyed) return@postDelayed
+                        val script = """
+                            (function() {
+                              const links = Array.from(document.querySelectorAll('a[href]'))
+                                .map(a => ({
+                                  url: a.href,
+                                  title: (a.innerText || a.getAttribute('aria-label') ||
+                                    a.getAttribute('title') ||
+                                    (a.querySelector('img') && a.querySelector('img').alt) || '').trim()
+                                }));
+                              if (window.ShowsBridge) {
+                                ShowsBridge.onItems(JSON.stringify(links));
+                              }
+                            })();
+                        """.trimIndent()
+                        view.evaluateJavascript(script, null)
+                    }, 1200)
+                }            }
             loadUrl(currentUrl)
         }
         root.addView(webView, LinearLayout.LayoutParams(1, 1))
