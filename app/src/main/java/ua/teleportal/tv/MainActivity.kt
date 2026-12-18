@@ -183,7 +183,7 @@ class MainActivity : Activity() {
                                       a.getAttribute('title') ||
                                       (a.querySelector('img') && a.querySelector('img').alt) || '').trim()
                             }))
-                            .filter(x => /teleportal\\.ua\\/(ru|ua)\\/live\\//i.test(x.url));
+                            .filter(x => /teleportal\.ua\/(ru|ua)\/live\//i.test(x.url));
                           TeleportalCatalog.onCatalog(JSON.stringify(links));
                         })();
                     """.trimIndent()
