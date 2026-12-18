@@ -6,6 +6,8 @@
     <application
         android:allowBackup="true"
         android:label="Teleportal TV"
+        android:icon="@drawable/ic_teleportal_logo"
+        android:roundIcon="@drawable/ic_teleportal_logo"
         android:banner="@drawable/tv_banner"
         android:theme="@style/AppTheme"
         android:supportsRtl="true">
