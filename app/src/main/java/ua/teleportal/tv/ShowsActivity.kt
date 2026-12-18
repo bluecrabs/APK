@@ -41,6 +41,7 @@ class ShowsActivity : Activity() {
     private lateinit var webView: WebView
     private var currentUrl = "https://teleportal.ua/ru/show"
     private val backStack = ArrayList<String>()
+    private var showAllRequested = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -96,9 +97,13 @@ class ShowsActivity : Activity() {
                             .filter(x => {
                               try {
                                 const u = new URL(x.url);
+                                const depth = u.pathname.split('/').filter(Boolean).length;
+                                const baseDepth = base.split('/').filter(Boolean).length;
+                                const isGenrePage = baseDepth === 3;
+                                const isDescendant = u.pathname.startsWith(base + '/');
                                 return u.hostname.endsWith('teleportal.ua') &&
-                                  u.pathname.startsWith(base + '/') &&
-                                  u.pathname.startsWith('/ru/show/');
+                                  u.pathname.startsWith('/ru/show/') &&
+                                  (isGenrePage ? depth >= 4 : isDescendant);
                               } catch(e) { return false; }
                             });
                           ShowsBridge.onItems(JSON.stringify(links));
@@ -117,7 +122,13 @@ class ShowsActivity : Activity() {
 
     private fun showRootGenres() {
         list.removeAllViews()
-        addButton(list, "Все шоу • открыть список передач") { navigate("https://teleportal.ua/ru/show") }
+        addButton(list, "Все шоу • открыть список передач") {
+            showAllRequested = true
+            status.text = "Загружаем все передачи…"
+            list.removeAllViews()
+            addButton(list, "← Назад к жанрам") { showAllRequested = false; showRootGenres() }
+            webView.reload()
+        }
         list.addView(TextView(this).apply {
             text = "ЖАНРЫ"
             textSize = 15f
@@ -134,6 +145,7 @@ class ShowsActivity : Activity() {
 
     private fun navigate(url: String) {
         if (url == currentUrl) return
+        showAllRequested = false
         backStack.add(currentUrl)
         currentUrl = url
         status.text = "Загружаем каталог…"
@@ -145,6 +157,7 @@ class ShowsActivity : Activity() {
     private fun goBack() {
         if (backStack.isEmpty()) { finish(); return }
         currentUrl = backStack.removeAt(backStack.lastIndex)
+        showAllRequested = false
         status.text = "Загружаем каталог…"
         list.removeAllViews()
         addButton(list, "← Назад") { goBack() }
@@ -153,6 +166,7 @@ class ShowsActivity : Activity() {
     }
 
     private fun showItems(json: String) {
+        if (currentUrl == "https://teleportal.ua/ru/show" && !showAllRequested) return
         val items = LinkedHashMap<String, String>()
         try {
             val array = JSONArray(json)
