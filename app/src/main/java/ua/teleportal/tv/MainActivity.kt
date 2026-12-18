@@ -197,7 +197,21 @@ class MainActivity : Activity() {
     }
 
     private fun openChannelPage(url: String) {
+        // Release the hidden catalogue renderer before opening another WebView.
+        catalogWebView?.let { browser ->
+            (browser.parent as? android.view.ViewGroup)?.removeView(browser)
+            browser.stopLoading()
+            browser.destroy()
+        }
+        catalogWebView = null
         startActivity(Intent(this, ChannelWebActivity::class.java).putExtra(ChannelWebActivity.EXTRA_URL, url))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::status.isInitialized && catalogWebView == null) {
+            loadLiveCatalog()
+        }
     }
 
     private fun openPlayer(url: String) {
