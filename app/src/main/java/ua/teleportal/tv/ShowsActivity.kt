@@ -129,10 +129,14 @@ class ShowsActivity : Activity() {
                               const items = links.map(a => {
                                 try {
                                   const card = a.closest('article, li, [class*="card"], [class*="item"]');
-                                  const images = Array.from(new Set([
-                                    ...a.querySelectorAll('img'),
-                                    ...(card ? card.querySelectorAll('img') : [])
-                                  ]));
+                                  const containers = [];
+                                  let ancestor = a;
+                                  for (let depth = 0; ancestor && depth < 5; depth++, ancestor = ancestor.parentElement) {
+                                    containers.push(ancestor);
+                                  }
+                                  const images = Array.from(new Set(containers.flatMap(node =>
+                                    Array.from(node.querySelectorAll('img, picture source'))
+                                  )));
                                   let imageUrl = '';
                                   for (const img of images) {
                                     const candidates = [
@@ -293,10 +297,9 @@ class ShowsActivity : Activity() {
 
 
     private fun addCatalogItem(parent: LinearLayout, item: CatalogItem, action: () -> Unit) {
-        if (item.imageUrl.isBlank()) {
-            addButton(parent, item.title, action)
-            return
-        }
+        // Всегда создаём одинаковую карточку с местом под превью.
+        // Если адрес изображения не найден или загрузка не удалась,
+        // остаётся аккуратная тёмная заглушка, а не карточка без картинки.
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -329,7 +332,7 @@ class ShowsActivity : Activity() {
         parent.addView(row, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
-        loadThumbnail(item.imageUrl, thumbnail)
+        if (item.imageUrl.isNotBlank()) loadThumbnail(item.imageUrl, thumbnail)
     }
 
     private fun loadThumbnail(imageUrl: String, target: ImageView) {
