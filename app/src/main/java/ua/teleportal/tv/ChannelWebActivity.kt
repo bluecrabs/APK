@@ -22,14 +22,19 @@ class ChannelWebActivity : Activity() {
     private lateinit var webView: WebView
     private val mainHandler = Handler(Looper.getMainLooper())
     private val handoffStarted = AtomicBoolean(false)
+    // shouldInterceptRequest runs off the UI thread: cache WebView properties beforehand.
+    private var cachedUserAgent: String = ""
+    private var pageReferer: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val url = intent.getStringExtra(EXTRA_URL) ?: "https://teleportal.ua/ru/live-channels"
+        pageReferer = url
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
+            cachedUserAgent = settings.userAgentString
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -49,8 +54,8 @@ class ChannelWebActivity : Activity() {
                         }
                     }
                     CookieManager.getInstance().getCookie(streamUrl)?.let { headers["Cookie"] = it }
-                    headers.putIfAbsent("User-Agent", view.settings.userAgentString)
-                    headers.putIfAbsent("Referer", view.url ?: url)
+                    headers.putIfAbsent("User-Agent", cachedUserAgent)
+                    headers.putIfAbsent("Referer", pageReferer)
 
                     mainHandler.post {
                         if (!isFinishing && !isDestroyed) {
