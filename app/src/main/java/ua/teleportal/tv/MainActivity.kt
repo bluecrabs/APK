@@ -15,10 +15,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import android.webkit.JavascriptInterface
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import org.json.JSONArray
 import org.jsoup.Jsoup
 import java.util.concurrent.Executors
 
@@ -32,8 +28,6 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var urlInput: EditText
     private lateinit var channelContainer: LinearLayout
-    private var catalogWebView: WebView? = null
-    private var catalogFallbackTried = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -110,113 +104,113 @@ class MainActivity : Activity() {
     }
 
     private fun loadLiveCatalog() {
-        status.text = "Загружаем каталог Teleportal…"
-        catalogFallbackTried = false
+        status.text = "Загружаем публичный список страниц Teleportal…"
         channelContainer.removeAllViews()
         channelContainer.addView(TextView(this).apply {
-            text = "Открываем страницу и считываем готовый каталог…"
+            text = "Подождите, получаем каталог."
             setTextColor(Color.LTGRAY)
             textSize = 15f
         })
-        catalogWebView?.let { old ->
-            (old.parent as? android.view.ViewGroup)?.removeView(old)
-            old.stopLoading()
-            old.destroy()
-        }
-        val browser = WebView(this).apply {
-            visibility = View.INVISIBLE
-            isFocusable = false
-            isFocusableInTouchMode = false
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.loadsImagesAutomatically = false
-            settings.userAgentString = "Mozilla/5.0 (Linux; Android 10; Android TV) AppleWebKit/537.36 Chrome/120 Safari/537.36"
-            addJavascriptInterface(object {
-                @JavascriptInterface
-                fun onCatalog(json: String) {
-                    main.post {
-                        val items = LinkedHashMap<String, String>()
-                        try {
-                            val array = JSONArray(json)
-                            for (i in 0 until array.length()) {
-                                val item = array.optJSONObject(i) ?: continue
-                                val url = item.optString("url").trim()
-                                val uri = android.net.Uri.parse(url)
-                                val host = uri.host.orEmpty()
-                                val path = uri.path.orEmpty()
-                                if (!host.endsWith("teleportal.ua") ||
-                                    !path.matches(Regex("/(ru|ua)/live/[A-Za-z0-9._~-]+")) ||
-                                    path.endsWith("/live-channels")) continue
-                                val rawTitle = item.optString("title").replace(Regex("\\s+"), " ").trim()
-                                val slug = path.substringAfterLast("/")
-                                val title = rawTitle.ifBlank {
-                                    slug.split("-", "_").joinToString(" ") { part ->
-                                        part.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-                                    }
+        io.execute {
+            try {
+                val sources = listOf(
+                    "https://new-tp-ui.teleportal.ua/ru/live-channels",
+                    "https://teleportal.ua/ru/live-channels"
+                )
+                val items = LinkedHashMap<String, String>()
+                var lastError: Exception? = null
+
+                for (source in sources) {
+                    try {
+                        val doc = Jsoup.connect(source)
+                            .userAgent("Mozilla/5.0 (Linux; Android 10; Android TV) AppleWebKit/537.36 Chrome/120 Safari/537.36")
+                            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                            .header("Accept-Language", "ru-RU,ru;q=0.9,uk;q=0.8,en;q=0.7")
+                            .header("Referer", "https://teleportal.ua/")
+                            .timeout(20000)
+                            .followRedirects(true)
+                            .get()
+
+                        fun addCandidate(rawUrl: String, rawTitle: String) {
+                            val href = rawUrl.trim()
+                            val title = rawTitle.trim()
+                            if (href.isBlank()) return
+                            val absolute = when {
+                                href.startsWith("http://") || href.startsWith("https://") -> href
+                                href.startsWith("/") -> "https://new-tp-ui.teleportal.ua$href"
+                                else -> return
+                            }
+                            val uri = android.net.Uri.parse(absolute)
+                            val host = uri.host.orEmpty()
+                            val path = uri.path.orEmpty()
+                            if (!host.endsWith("teleportal.ua") ||
+                                !path.matches(Regex("/(ru|ua)/live/[A-Za-z0-9._~-]+")) ||
+                                path.endsWith("/live-channels")) return
+                            val slug = path.substringAfterLast("/")
+                            val label = title.ifBlank {
+                                slug.split("-", "_").joinToString(" ") { part ->
+                                    part.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
                                 }
-                                if (title.isNotBlank()) items.putIfAbsent(url, title)
                             }
-                        } catch (_: Exception) { }
-                        channelContainer.removeAllViews()
-                        if (items.isEmpty() && !catalogFallbackTried &&
-                            catalogWebView?.url.orEmpty().contains("new-tp-ui.teleportal.ua")) {
-                            catalogFallbackTried = true
-                            status.text = "Проверяем альтернативный адрес каталога…"
-                            catalogWebView?.loadUrl("https://teleportal.ua/ru/live-channels")
-                            return@post
+                            if (label.isNotBlank()) items.putIfAbsent(absolute, label)
                         }
-                        if (items.isEmpty()) {
-                            status.text = "Страница открылась, но ссылки каталога не найдены."
-                            channelContainer.addView(TextView(this@MainActivity).apply {
-                                text = "Не удалось прочитать список из отображённой страницы. Нужен отдельный источник данных Teleportal."
-                                setTextColor(Color.LTGRAY)
-                                textSize = 15f
-                            })
+
+                        doc.select("a[href]").forEach { link ->
+                            val title = link.text().trim()
+                                .ifBlank { link.attr("aria-label").ifBlank { link.attr("title") } }
+                                .ifBlank { link.selectFirst("img[alt]")?.attr("alt").orEmpty() }
+                            addCandidate(link.absUrl("href"), title)
+                        }
+
+                        // Some versions render route data into inline JSON instead of ordinary anchors.
+                        doc.select("script:not([src])").forEach { script ->
+                            val body = script.data().ifBlank { script.html() }
+                            Regex("""(?:https?:\\?/\\?/[^""']+)?\\?/(?:ru|ua)\\?/live\\?/([A-Za-z0-9._~-]+)""")
+                                .findAll(body)
+                                .forEach { match ->
+                                    val slug = match.groupValues[1]
+                                    addCandidate("/ru/live/$slug", "")
+                                }
+                        }
+
+                        if (items.isNotEmpty()) break
+                    } catch (e: Exception) {
+                        lastError = e
+                    }
+                }
+
+                main.post {
+                    channelContainer.removeAllViews()
+                    if (items.isEmpty()) {
+                        status.text = if (lastError != null) {
+                            "Не удалось загрузить каталог: ${lastError?.javaClass?.simpleName}"
                         } else {
-                            status.text = "Найдено страниц: ${items.size} • Android 9+"
-                            items.forEach { (url, title) ->
-                                addMenuButton(title, channelContainer) { openChannelPage(url) }
-                            }
+                            "Сайт открылся, но список каналов не найден."
+                        }
+                        channelContainer.addView(TextView(this).apply {
+                            text = "Попробуйте обновить список позже или открыть официальный сайт. Если сайт изменит структуру, парсер потребуется обновить."
+                            setTextColor(Color.LTGRAY)
+                            textSize = 15f
+                        })
+                    } else {
+                        status.text = "Найдено страниц: ${items.size} • Android 9+"
+                        items.forEach { (url, title) ->
+                            addMenuButton(title, channelContainer) { openChannelPage(url) }
                         }
                     }
                 }
-            }, "TeleportalCatalog")
-            webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView, url: String) {
-                    // Wait for the JavaScript-rendered catalogue before reading its links.
-                    val script = """
-                        (function() {
-                          if (window.__tpCatalogPoll) clearInterval(window.__tpCatalogPoll);
-                          let attempts = 0;
-                          let sent = false;
-                          function collect() {
-                            if (sent) return;
-                            attempts++;
-                            const links = Array.from(document.querySelectorAll('a[href]'))
-                              .map(a => ({
-                                url: a.href,
-                                title: (a.innerText || a.getAttribute('aria-label') ||
-                                        a.getAttribute('title') ||
-                                        (a.querySelector('img') && a.querySelector('img').alt) || '').trim()
-                              }))
-                              .filter(x => /teleportal\\.ua\\/(ru|ua)\\/live\\//i.test(x.url));
-                            if (links.length > 0 || attempts >= 24) {
-                              sent = true;
-                              clearInterval(window.__tpCatalogPoll);
-                              TeleportalCatalog.onCatalog(JSON.stringify(links));
-                            }
-                          }
-                          collect();
-                          window.__tpCatalogPoll = setInterval(collect, 500);
-                        })();
-                    """.trimIndent()
-                    view.evaluateJavascript(script, null)
+            } catch (e: Exception) {
+                main.post {
+                    status.text = "Ошибка каталога: проверьте подключение к интернету."
+                    channelContainer.removeAllViews()
+                    channelContainer.addView(TextView(this).apply {
+                        text = "Не удалось получить список. Можно открыть сайт напрямую или повторить попытку."
+                        setTextColor(Color.LTGRAY)
+                        textSize = 15f
+                    })
                 }
             }
-            loadUrl("https://new-tp-ui.teleportal.ua/ru/live-channels")
         }
-        catalogWebView = browser
-        root.addView(browser, LinearLayout.LayoutParams(1, 1))
     }
 
     private fun openChannelPage(url: String) {
