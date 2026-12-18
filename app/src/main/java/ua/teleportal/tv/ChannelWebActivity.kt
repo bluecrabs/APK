@@ -2,14 +2,26 @@ package ua.teleportal.tv
 
 import android.app.Activity
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.content.Intent
 import android.widget.FrameLayout
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ChannelWebActivity : Activity() {
     private lateinit var webView: WebView
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val handoffStarted = AtomicBoolean(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -17,9 +29,45 @@ class ChannelWebActivity : Activity() {
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
-            settings.mediaPlaybackRequiresUserGesture = true
-            webViewClient = WebViewClient()
+            settings.mediaPlaybackRequiresUserGesture = false
             webChromeClient = WebChromeClient()
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                    val streamUrl = request.url.toString()
+                    val path = request.url.path.orEmpty().lowercase(Locale.ROOT)
+                    if (!path.endsWith(".m3u8") || !handoffStarted.compareAndSet(false, true)) {
+                        return super.shouldInterceptRequest(view, request)
+                    }
+
+                    val headers = linkedMapOf<String, String>()
+                    request.requestHeaders.forEach { (name, value) ->
+                        if (name.equals("user-agent", true) ||
+                            name.equals("referer", true) ||
+                            name.equals("origin", true) ||
+                            name.equals("authorization", true)) {
+                            headers[name] = value
+                        }
+                    }
+                    CookieManager.getInstance().getCookie(streamUrl)?.let { headers["Cookie"] = it }
+                    headers.putIfAbsent("User-Agent", view.settings.userAgentString)
+                    headers.putIfAbsent("Referer", view.url ?: url)
+
+                    mainHandler.post {
+                        if (!isFinishing && !isDestroyed) {
+                            startActivity(Intent(this@ChannelWebActivity, PlayerActivity::class.java)
+                                .putExtra(PlayerActivity.EXTRA_URL, streamUrl)
+                                .putExtra(PlayerActivity.EXTRA_HEADERS, JSONObject(headers).toString()))
+                            finish()
+                        }
+                    }
+                    // Stop the WebView copy; playback continues in the native Media3 player.
+                    return WebResourceResponse(
+                        "application/vnd.apple.mpegurl",
+                        "UTF-8",
+                        ByteArrayInputStream(ByteArray(0))
+                    )
+                }
+            }
             loadUrl(url)
         }
         setContentView(FrameLayout(this).apply {
@@ -36,7 +84,10 @@ class ChannelWebActivity : Activity() {
     }
 
     override fun onDestroy() {
-        if (::webView.isInitialized) webView.destroy()
+        if (::webView.isInitialized) {
+            webView.stopLoading()
+            webView.destroy()
+        }
         super.onDestroy()
     }
 
