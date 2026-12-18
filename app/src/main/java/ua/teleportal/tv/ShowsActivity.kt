@@ -18,9 +18,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class ShowsActivity : Activity() {
-    private val bg = Color.rgb(16, 19, 27)
-    private val panel = Color.rgb(27, 36, 52)
-    private val accent = Color.rgb(86, 180, 255)
+    private val bg = Color.rgb(8, 12, 25)
+    private val panel = Color.rgb(20, 31, 53)
+    private val accent = Color.rgb(20, 205, 235)
 
     private data class Genre(val title: String, val slug: String, val count: Int)
     private val genres = listOf(
@@ -61,12 +61,21 @@ class ShowsActivity : Activity() {
             textSize = 27f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.06f
+        })
+        root.addView(TextView(this).apply {
+            text = "КАТАЛОГ ШОУ И ПЕРЕДАЧ"
+            textSize = 13f
+            setTextColor(accent)
+            letterSpacing = 0.16f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(2, 2, 0, 12)
         })
         status = TextView(this).apply {
             text = "Выберите жанр или откройте все шоу"
-            textSize = 16f
-            setTextColor(Color.LTGRAY)
-            setPadding(0, 8, 0, 18)
+            textSize = 15f
+            setTextColor(Color.rgb(190, 205, 225))
+            setPadding(0, 8, 0, 20)
         }
         root.addView(status)
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -218,8 +227,10 @@ class ShowsActivity : Activity() {
         val button = Button(this).apply {
             text = title
             textSize = 17f
+            minHeight = 58
             isAllCaps = false
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(22, 8, 22, 8)
             setTextColor(Color.WHITE)
             setBackgroundTintList(android.content.res.ColorStateList.valueOf(panel))
             setOnFocusChangeListener { view, focused ->
