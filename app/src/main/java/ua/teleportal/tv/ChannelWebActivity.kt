@@ -56,7 +56,7 @@ class ChannelWebActivity : Activity() {
                         if (!isFinishing && !isDestroyed) {
                             startActivity(Intent(this@ChannelWebActivity, PlayerActivity::class.java)
                                 .putExtra(PlayerActivity.EXTRA_URL, streamUrl)
-                                .putExtra(PlayerActivity.EXTRA_HEADERS, JSONObject(headers).toString()))
+                                .putExtra("ua.teleportal.tv.HLS_HEADERS", JSONObject(headers).toString()))
                             finish()
                         }
                     }
