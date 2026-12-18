@@ -122,7 +122,7 @@ class MainActivity : Activity() {
         addMenuButton("Информация о Teleportal TV") {
             android.app.AlertDialog.Builder(this)
                 .setTitle("TELEPORTAL TV")
-                .setMessage("Версия 0.3.0\\n\\nПрямой эфир, каталог шоу и HLS-плеер в одном приложении.\\n\\nСоздано для Android TV.")
+                .setMessage("Версия 0.3.0\n\nПрямой эфир, каталог шоу и HLS-плеер в одном приложении.\n\nСоздано для Android TV.")
                 .setPositiveButton("Закрыть", null)
                 .show()
         }
