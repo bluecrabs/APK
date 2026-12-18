@@ -129,14 +129,11 @@ class ShowsActivity : Activity() {
                               const items = links.map(a => {
                                 try {
                                   const card = a.closest('article, li, [class*="card"], [class*="item"]');
-                                  const containers = [];
-                                  let ancestor = a;
-                                  for (let depth = 0; ancestor && depth < 5; depth++, ancestor = ancestor.parentElement) {
-                                    containers.push(ancestor);
-                                  }
-                                  const images = Array.from(new Set(containers.flatMap(node =>
-                                    Array.from(node.querySelectorAll('img, picture source'))
-                                  )));
+                                  // Ищем превью только внутри собственной карточки ссылки.
+                                  // Нельзя подниматься к общему контейнеру списка: тогда
+                                  // картинка первой серии назначается соседним сериям.
+                                  const scope = card || a;
+                                  const images = Array.from(scope.querySelectorAll('img, picture source'));
                                   let imageUrl = '';
                                   for (const img of images) {
                                     const candidates = [
