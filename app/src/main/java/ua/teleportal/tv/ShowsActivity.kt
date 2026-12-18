@@ -166,7 +166,17 @@ class ShowsActivity : Activity() {
                 val uri = android.net.Uri.parse(url)
                 val path = uri.path.orEmpty().trimEnd('/')
                 if (!uri.host.orEmpty().endsWith("teleportal.ua") || !path.startsWith("/ru/show/")) continue
-                if (path == android.net.Uri.parse(currentUrl).path.orEmpty().trimEnd('/')) continue
+                val currentPath = android.net.Uri.parse(currentUrl).path.orEmpty().trimEnd('/')
+                if (path == currentPath) continue
+
+                // Показываем только непосредственный следующий уровень каталога:
+                // жанр -> шоу (4 сегмента), шоу -> сезон, сезон -> выпуск.
+                // На странице "Все шоу" ссылки на карточки имеют 4 сегмента.
+                val pathDepth = path.split('/').filter { it.isNotBlank() }.size
+                val currentDepth = currentPath.split('/').filter { it.isNotBlank() }.size
+                val expectedDepth = if (currentPath == "/ru/show") 4 else currentDepth + 1
+                if (pathDepth != expectedDepth) continue
+
                 val title = item.optString("title").replace(Regex("\\s+"), " ").trim()
                 if (title.isNotBlank()) items.putIfAbsent(url, title)
             }
