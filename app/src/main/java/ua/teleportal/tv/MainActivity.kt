@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     private lateinit var urlInput: EditText
     private lateinit var channelContainer: LinearLayout
     private var catalogWebView: WebView? = null
+    private var catalogFallbackTried = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -110,6 +111,7 @@ class MainActivity : Activity() {
 
     private fun loadLiveCatalog() {
         status.text = "Загружаем каталог Teleportal…"
+        catalogFallbackTried = false
         channelContainer.removeAllViews()
         channelContainer.addView(TextView(this).apply {
             text = "Открываем страницу и считываем готовый каталог…"
@@ -156,6 +158,13 @@ class MainActivity : Activity() {
                             }
                         } catch (_: Exception) { }
                         channelContainer.removeAllViews()
+                        if (items.isEmpty() && !catalogFallbackTried &&
+                            catalogWebView?.url.orEmpty().contains("new-tp-ui.teleportal.ua")) {
+                            catalogFallbackTried = true
+                            status.text = "Проверяем альтернативный адрес каталога…"
+                            catalogWebView?.loadUrl("https://teleportal.ua/ru/live-channels")
+                            return@post
+                        }
                         if (items.isEmpty()) {
                             status.text = "Страница открылась, но ссылки каталога не найдены."
                             channelContainer.addView(TextView(this@MainActivity).apply {
@@ -174,17 +183,31 @@ class MainActivity : Activity() {
             }, "TeleportalCatalog")
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
+                    // Wait for the JavaScript-rendered catalogue before reading its links.
                     val script = """
                         (function() {
-                          const links = Array.from(document.querySelectorAll('a[href]'))
-                            .map(a => ({
-                              url: a.href,
-                              title: (a.innerText || a.getAttribute('aria-label') ||
-                                      a.getAttribute('title') ||
-                                      (a.querySelector('img') && a.querySelector('img').alt) || '').trim()
-                            }))
-                            .filter(x => /teleportal\.ua\/(ru|ua)\/live\//i.test(x.url));
-                          TeleportalCatalog.onCatalog(JSON.stringify(links));
+                          if (window.__tpCatalogPoll) clearInterval(window.__tpCatalogPoll);
+                          let attempts = 0;
+                          let sent = false;
+                          function collect() {
+                            if (sent) return;
+                            attempts++;
+                            const links = Array.from(document.querySelectorAll('a[href]'))
+                              .map(a => ({
+                                url: a.href,
+                                title: (a.innerText || a.getAttribute('aria-label') ||
+                                        a.getAttribute('title') ||
+                                        (a.querySelector('img') && a.querySelector('img').alt) || '').trim()
+                              }))
+                              .filter(x => /teleportal\\.ua\\/(ru|ua)\\/live\\//i.test(x.url));
+                            if (links.length > 0 || attempts >= 24) {
+                              sent = true;
+                              clearInterval(window.__tpCatalogPoll);
+                              TeleportalCatalog.onCatalog(JSON.stringify(links));
+                            }
+                          }
+                          collect();
+                          window.__tpCatalogPoll = setInterval(collect, 500);
                         })();
                     """.trimIndent()
                     view.evaluateJavascript(script, null)
