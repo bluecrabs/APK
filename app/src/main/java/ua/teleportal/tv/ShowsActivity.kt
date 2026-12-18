@@ -6,10 +6,16 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
 
 class ShowsActivity : Activity() {
     private val bg = Color.rgb(16, 19, 27)
@@ -17,39 +23,37 @@ class ShowsActivity : Activity() {
     private val accent = Color.rgb(86, 180, 255)
 
     private data class Genre(val title: String, val slug: String, val count: Int)
-
     private val genres = listOf(
-        Genre("Реалити", "realiti", 35),
-        Genre("Юмор", "gumor", 19),
-        Genre("Игры", "igry", 19),
-        Genre("Семья и социальные истории", "simya-ta-sotsialni-istoriyi", 16),
+        Genre("Реалити", "realiti", 35), Genre("Юмор", "gumor", 19),
+        Genre("Игры", "igry", 19), Genre("Семья и социальные истории", "simya-ta-sotsialni-istoriyi", 16),
         Genre("Отношения и знакомства", "stosunky-ta-znaiomstvo", 14),
-        Genre("Кулинарные шоу", "kulinarni-shou", 11),
-        Genre("Расследования", "rozsliduvannya", 11),
-        Genre("Викторины", "viktoryny", 10),
-        Genre("Ток-шоу", "tokshou", 9),
-        Genre("Приключения", "prygody", 9),
-        Genre("Путешествия", "podorozhi", 9),
+        Genre("Кулинарные шоу", "kulinarni-shou", 11), Genre("Расследования", "rozsliduvannya", 11),
+        Genre("Викторины", "viktoryny", 10), Genre("Ток-шоу", "tokshou", 9),
+        Genre("Приключения", "prygody", 9), Genre("Путешествия", "podorozhi", 9),
         Genre("Мода и трансформации", "moda-ta-transformatsiyi", 5),
-        Genre("Талант-шоу", "talant-shou", 5),
-        Genre("Мистика", "mistyka", 2),
-        Genre("Документальные циклы", "dokumentalni-tsykly", 2),
-        Genre("Спецпроекты", "spetsproyekty", 2)
+        Genre("Талант-шоу", "talant-shou", 5), Genre("Мистика", "mistyka", 2),
+        Genre("Документальные циклы", "dokumentalni-tsykly", 2), Genre("Спецпроекты", "spetsproyekty", 2)
     )
+
+    private lateinit var root: LinearLayout
+    private lateinit var list: LinearLayout
+    private lateinit var status: TextView
+    private lateinit var webView: WebView
+    private var currentUrl = "https://teleportal.ua/ru/show"
+    private val backStack = ArrayList<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = bg
         window.navigationBarColor = bg
-
-        val page = ScrollView(this).apply { isFillViewport = true }
-        val root = LinearLayout(this).apply {
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(36, 24, 36, 28)
             setBackgroundColor(bg)
         }
-        page.addView(root)
-        setContentView(page)
+        scroll.addView(root)
+        setContentView(scroll)
 
         root.addView(TextView(this).apply {
             text = "TELEPORTAL  TV  •  ШОУ"
@@ -57,37 +61,143 @@ class ShowsActivity : Activity() {
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
         })
-        root.addView(TextView(this).apply {
-            text = "Каталог шоу • жанры и передачи"
+        status = TextView(this).apply {
+            text = "Выберите жанр или откройте все шоу"
             textSize = 16f
             setTextColor(Color.LTGRAY)
             setPadding(0, 8, 0, 18)
-        })
-
-        addButton(root, "Все шоу • 104 передачи") {
-            openPage("https://teleportal.ua/ru/show")
         }
-        root.addView(TextView(this).apply {
+        root.addView(status)
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(list)
+
+        webView = WebView(this).apply {
+            visibility = View.INVISIBLE
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.loadsImagesAutomatically = false
+            addJavascriptInterface(object {
+                @JavascriptInterface
+                fun onItems(json: String) { runOnUiThread { showItems(json) } }
+            }, "ShowsBridge")
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    val path = android.net.Uri.parse(currentUrl).path.orEmpty().trimEnd('/')
+                    val script = """
+                        (function() {
+                          const base = "__BASE_PATH__";
+                          const links = Array.from(document.querySelectorAll('a[href]'))
+                            .map(a => ({
+                              url: a.href,
+                              title: (a.innerText || a.getAttribute('aria-label') ||
+                                a.getAttribute('title') ||
+                                (a.querySelector('img') && a.querySelector('img').alt) || '').trim()
+                            }))
+                            .filter(x => {
+                              try {
+                                const u = new URL(x.url);
+                                return u.hostname.endsWith('teleportal.ua') &&
+                                  u.pathname.startsWith(base + '/') &&
+                                  u.pathname.startsWith('/ru/show/');
+                              } catch(e) { return false; }
+                            });
+                          ShowsBridge.onItems(JSON.stringify(links));
+                        })();
+                    """.trimIndent().replace("__BASE_PATH__", JSONObject.quote(path))
+                    view.evaluateJavascript(script, null)
+                }
+            }
+            loadUrl(currentUrl)
+        }
+        root.addView(webView, LinearLayout.LayoutParams(1, 1))
+        showRootGenres()
+        root.isFocusableInTouchMode = true
+        root.requestFocus()
+    }
+
+    private fun showRootGenres() {
+        list.removeAllViews()
+        addButton(list, "Все шоу • открыть список передач") { navigate("https://teleportal.ua/ru/show") }
+        list.addView(TextView(this).apply {
             text = "ЖАНРЫ"
             textSize = 15f
             setTextColor(accent)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 20, 0, 10)
         })
-
         genres.forEach { genre ->
-            addButton(root, "${genre.title}  •  ${genre.count}") {
-                openPage("https://teleportal.ua/ru/show/${genre.slug}")
+            addButton(list, "${genre.title}  •  ${genre.count}") {
+                navigate("https://teleportal.ua/ru/show/${genre.slug}")
             }
         }
-        root.addView(TextView(this).apply {
-            text = "Категории открываются на официальном Teleportal. Для возврата нажмите Назад на пульте."
-            textSize = 13f
-            setTextColor(Color.LTGRAY)
-            setPadding(0, 14, 0, 0)
-        })
-        root.isFocusableInTouchMode = true
-        root.requestFocus()
+    }
+
+    private fun navigate(url: String) {
+        if (url == currentUrl) return
+        backStack.add(currentUrl)
+        currentUrl = url
+        status.text = "Загружаем каталог…"
+        list.removeAllViews()
+        addButton(list, "← Назад") { goBack() }
+        webView.loadUrl(url)
+    }
+
+    private fun goBack() {
+        if (backStack.isEmpty()) { finish(); return }
+        currentUrl = backStack.removeAt(backStack.lastIndex)
+        status.text = "Загружаем каталог…"
+        list.removeAllViews()
+        addButton(list, "← Назад") { goBack() }
+        if (currentUrl == "https://teleportal.ua/ru/show") showRootGenres()
+        webView.loadUrl(currentUrl)
+    }
+
+    private fun showItems(json: String) {
+        val items = LinkedHashMap<String, String>()
+        try {
+            val array = JSONArray(json)
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val url = item.optString("url").trim()
+                val uri = android.net.Uri.parse(url)
+                val path = uri.path.orEmpty().trimEnd('/')
+                if (!uri.host.orEmpty().endsWith("teleportal.ua") || !path.startsWith("/ru/show/")) continue
+                if (path == android.net.Uri.parse(currentUrl).path.orEmpty().trimEnd('/')) continue
+                val title = item.optString("title").replace(Regex("\\s+"), " ").trim()
+                if (title.isNotBlank()) items.putIfAbsent(url, title)
+            }
+        } catch (_: Exception) { }
+
+        if (currentUrl == "https://teleportal.ua/ru/show") {
+            status.text = "Все передачи • ${items.size}"
+        } else {
+            status.text = "Найдено элементов: ${items.size}"
+        }
+        list.removeAllViews()
+        addButton(list, "← Назад") { goBack() }
+        if (items.isEmpty()) {
+            status.text = "Список не найден. Можно открыть страницу сайта."
+            addButton(list, "Открыть страницу Teleportal") {
+                startActivity(Intent(this, ChannelWebActivity::class.java)
+                    .putExtra(ChannelWebActivity.EXTRA_URL, currentUrl))
+            }
+            return
+        }
+
+        items.forEach { (url, title) ->
+            addButton(list, title) {
+                val path = android.net.Uri.parse(url).path.orEmpty().lowercase()
+                val last = android.net.Uri.parse(url).lastPathSegment.orEmpty().lowercase()
+                val isEpisode = last.contains("vypusk") || last.contains("vipusk") ||
+                    last.contains("episode") || path.contains("/vypusk-") || path.contains("/vipusk-")
+                if (isEpisode) {
+                    startActivity(Intent(this, ChannelWebActivity::class.java)
+                        .putExtra(ChannelWebActivity.EXTRA_URL, url))
+                } else {
+                    navigate(url)
+                }
+            }
+        }
     }
 
     private fun addButton(parent: LinearLayout, title: String, action: () -> Unit) {
@@ -106,15 +216,20 @@ class ShowsActivity : Activity() {
             isFocusable = true
             isFocusableInTouchMode = true
         }
-        val lp = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        )
-        lp.bottomMargin = 7
-        parent.addView(button, lp)
+        parent.addView(button, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = 7 })
     }
 
-    private fun openPage(url: String) {
-        startActivity(Intent(this, ChannelWebActivity::class.java).putExtra(ChannelWebActivity.EXTRA_URL, url))
+    override fun onDestroy() {
+        if (::webView.isInitialized) {
+            webView.stopLoading()
+            webView.removeJavascriptInterface("ShowsBridge")
+            webView.destroy()
+        }
+        super.onDestroy()
     }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() { goBack() }
 }
