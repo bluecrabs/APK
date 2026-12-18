@@ -113,26 +113,82 @@ class MainActivity : Activity() {
         })
         io.execute {
             try {
-                val doc = Jsoup.connect("https://teleportal.ua/ru/live-channels")
-                    .userAgent("Mozilla/5.0 (Linux; Android 10; Android TV) AppleWebKit/537.36 Chrome/120 Safari/537.36")
-                    .timeout(15000)
-                    .followRedirects(true)
-                    .get()
+                val sources = listOf(
+                    "https://new-tp-ui.teleportal.ua/ru/live-channels",
+                    "https://teleportal.ua/ru/live-channels"
+                )
                 val items = LinkedHashMap<String, String>()
-                doc.select("a[href]").forEach { link ->
-                    val href = link.absUrl("href")
-                    val title = link.text().trim()
-                    if (href.startsWith("https://teleportal.ua/ru/live/") &&
-                        title.isNotBlank() && !href.endsWith("/ru/live-channels")) {
-                        items.putIfAbsent(href, title)
+                var lastError: Exception? = null
+
+                for (source in sources) {
+                    try {
+                        val doc = Jsoup.connect(source)
+                            .userAgent("Mozilla/5.0 (Linux; Android 10; Android TV) AppleWebKit/537.36 Chrome/120 Safari/537.36")
+                            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                            .header("Accept-Language", "ru-RU,ru;q=0.9,uk;q=0.8,en;q=0.7")
+                            .header("Referer", "https://teleportal.ua/")
+                            .timeout(20000)
+                            .followRedirects(true)
+                            .get()
+
+                        fun addCandidate(rawUrl: String, rawTitle: String) {
+                            val href = rawUrl.trim()
+                            val title = rawTitle.trim()
+                            if (href.isBlank()) return
+                            val absolute = when {
+                                href.startsWith("http://") || href.startsWith("https://") -> href
+                                href.startsWith("/") -> "https://new-tp-ui.teleportal.ua$href"
+                                else -> return
+                            }
+                            val uri = android.net.Uri.parse(absolute)
+                            val host = uri.host.orEmpty()
+                            val path = uri.path.orEmpty()
+                            if (!host.endsWith("teleportal.ua") ||
+                                !path.matches(Regex("/(ru|ua)/live/[A-Za-z0-9._~-]+")) ||
+                                path.endsWith("/live-channels")) return
+                            val slug = path.substringAfterLast("/")
+                            val label = title.ifBlank {
+                                slug.split("-", "_").joinToString(" ") { part ->
+                                    part.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+                                }
+                            }
+                            if (label.isNotBlank()) items.putIfAbsent(absolute, label)
+                        }
+
+                        doc.select("a[href]").forEach { link ->
+                            val title = link.text().trim()
+                                .ifBlank { link.attr("aria-label").ifBlank { link.attr("title") } }
+                                .ifBlank { link.selectFirst("img[alt]")?.attr("alt").orEmpty() }
+                            addCandidate(link.absUrl("href"), title)
+                        }
+
+                        // Some versions render route data into inline JSON instead of ordinary anchors.
+                        doc.select("script:not([src])").forEach { script ->
+                            val body = script.data().ifBlank { script.html() }
+                            Regex("""(?:https?:\\?/\\?/[^""']+)?\\?/(?:ru|ua)\\?/live\\?/([A-Za-z0-9._~-]+)""")
+                                .findAll(body)
+                                .forEach { match ->
+                                    val slug = match.groupValues[1]
+                                    addCandidate("/ru/live/$slug", "")
+                                }
+                        }
+
+                        if (items.isNotEmpty()) break
+                    } catch (e: Exception) {
+                        lastError = e
                     }
                 }
+
                 main.post {
                     channelContainer.removeAllViews()
                     if (items.isEmpty()) {
-                        status.text = "Каталог пока недоступен или сайт изменил разметку."
+                        status.text = if (lastError != null) {
+                            "Не удалось загрузить каталог: ${lastError?.javaClass?.simpleName}"
+                        } else {
+                            "Сайт открылся, но список каналов не найден."
+                        }
                         channelContainer.addView(TextView(this).apply {
-                            text = "Не удалось получить список автоматически. Откройте официальный сайт ниже — доступность страниц зависит от региона и самого сервиса."
+                            text = "Попробуйте обновить список позже или открыть официальный сайт. Если сайт изменит структуру, парсер потребуется обновить."
                             setTextColor(Color.LTGRAY)
                             textSize = 15f
                         })
@@ -145,10 +201,10 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) {
                 main.post {
-                    status.text = "Не удалось загрузить каталог: проверьте интернет."
+                    status.text = "Ошибка каталога: проверьте подключение к интернету."
                     channelContainer.removeAllViews()
                     channelContainer.addView(TextView(this).apply {
-                        text = "Ошибка загрузки. Можно открыть сайт напрямую или повторить попытку."
+                        text = "Не удалось получить список. Можно открыть сайт напрямую или повторить попытку."
                         setTextColor(Color.LTGRAY)
                         textSize = 15f
                     })
