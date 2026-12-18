@@ -72,6 +72,11 @@ class MainActivity : Activity() {
         root.addView(channelContainer)
         addMenuButton("Обновить список каналов") { loadLiveCatalog() }
 
+        addSectionTitle("ШОУ TELEPORTAL")
+        addMenuButton("Открыть каталог шоу") {
+            startActivity(Intent(this, ShowsActivity::class.java))
+        }
+
         addSectionTitle("HLS-ПЛЕЕР")
         urlInput = EditText(this).apply {
             hint = "Вставьте свою HLS-ссылку (.m3u8)"
