@@ -26,7 +26,7 @@ class ShowsActivity : Activity() {
         Genre("Отношения и знакомства", "stosunky-ta-znaiomstvo", 14),
         Genre("Кулинарные шоу", "kulinarni-shou", 11),
         Genre("Расследования", "rozsliduvannya", 11),
-        Genre("Викторины", "viktoriny", 10),
+        Genre("Викторины", "viktoryny", 10),
         Genre("Ток-шоу", "tokshou", 9),
         Genre("Приключения", "prygody", 9),
         Genre("Путешествия", "podorozhi", 9),
