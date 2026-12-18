@@ -120,12 +120,12 @@ class ShowsActivity : Activity() {
                                       img.getAttribute('data-lazy-src') || '';
                                     if ((!imageUrl || imageUrl.startsWith('data:')) && img.getAttribute('srcset')) {
                                       const candidates = img.getAttribute('srcset').split(',');
-                                      imageUrl = candidates[candidates.length - 1].trim().split(/\\s+/)[0];
+                                      imageUrl = candidates[candidates.length - 1].trim().split(/\s+/)[0];
                                     }
                                   }
                                   if (!imageUrl && card) {
                                     const bg = window.getComputedStyle(card).backgroundImage;
-                                    const match = bg && bg.match(/url\\(["']?(.*?)["']?\\)/);
+                                    const match = bg && bg.match(/url\(["']?(.*?)["']?\)/);
                                     if (match) imageUrl = match[1];
                                   }
                                   try { if (imageUrl) imageUrl = new URL(imageUrl, document.baseURI).href; } catch (_) { imageUrl = ''; }
