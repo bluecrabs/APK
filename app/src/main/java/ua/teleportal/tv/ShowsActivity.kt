@@ -98,7 +98,7 @@ class ShowsActivity : Activity() {
             visibility = View.INVISIBLE
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
-            settings.loadsImagesAutomatically = false
+            settings.loadsImagesAutomatically = true
             addJavascriptInterface(object {
                 @JavascriptInterface
                 fun onItems(json: String) { runOnUiThread { showItems(json) } }
@@ -109,28 +109,39 @@ class ShowsActivity : Activity() {
                         if (isFinishing || isDestroyed) return@postDelayed
                         val script = """
                             (function() {
-                              const links = Array.from(document.querySelectorAll('a[href]'))
-                                .map(a => {
+                              const links = Array.from(document.querySelectorAll('a[href]'));
+                              const usable = value => {
+                                if (!value) return '';
+                                const candidate = String(value).trim().split(',')[0].trim().split(/\\s+/)[0];
+                                if (!candidate || /^(data:|blob:|about:)/i.test(candidate)) return '';
+                                if (/(placeholder|no[-_]?image|transparent|spacer|blank\\.gif)/i.test(candidate)) return '';
+                                return candidate;
+                              };
+                              const fromSet = value => {
+                                if (!value) return '';
+                                const parts = String(value).split(',');
+                                for (let i = parts.length - 1; i >= 0; i--) {
+                                  const candidate = usable(parts[i].trim().split(/\\s+/)[0]);
+                                  if (candidate) return candidate;
+                                }
+                                return '';
+                              };
+                              const items = links.map(a => {
+                                try {
                                   const card = a.closest('article, li, [class*="card"], [class*="item"]');
                                   const images = Array.from(new Set([
                                     ...a.querySelectorAll('img'),
                                     ...(card ? card.querySelectorAll('img') : [])
                                   ]));
                                   let imageUrl = '';
-                                  const usable = value => {
-                                    if (!value) return '';
-                                    const candidate = String(value).trim().split(',')[0].trim().split(/\s+/)[0];
-                                    if (!candidate || /^(data:|blob:|about:)/i.test(candidate)) return '';
-                                    if (/(placeholder|no[-_]?image|transparent|spacer|blank\.gif)/i.test(candidate)) return '';
-                                    return candidate;
-                                  };
                                   for (const img of images) {
                                     const candidates = [
                                       img.getAttribute('data-src'),
                                       img.getAttribute('data-original'),
                                       img.getAttribute('data-lazy-src'),
-                                      img.getAttribute('data-srcset'),
-                                      img.getAttribute('srcset'),
+                                      img.getAttribute('data-fallback-src'),
+                                      fromSet(img.getAttribute('data-srcset')),
+                                      fromSet(img.getAttribute('srcset')),
                                       img.getAttribute('src'),
                                       img.currentSrc
                                     ];
@@ -144,22 +155,23 @@ class ShowsActivity : Activity() {
                                     const nodes = [card, ...card.querySelectorAll('*')];
                                     for (const node of nodes) {
                                       const bg = window.getComputedStyle(node).backgroundImage;
-                                      const match = bg && bg.match(/url\(["']?(.*?)["']?\)/);
+                                      const match = bg && bg.match(/url\\(["']?(.*?)["']?\\)/);
                                       imageUrl = match ? usable(match[1]) : '';
                                       if (imageUrl) break;
                                     }
                                   }
-                                  try { if (imageUrl) imageUrl = new URL(imageUrl, document.baseURI).href; } catch (_) { imageUrl = ''; }
-                                  return {
-                                    url: a.href,
-                                    title: (a.innerText || a.getAttribute('aria-label') ||
-                                      a.getAttribute('title') || (img && img.alt) || '').trim(),
-                                    imageUrl: imageUrl
-                                  };
-                                });
-                              if (window.ShowsBridge) {
-                                ShowsBridge.onItems(JSON.stringify(links));
-                              }
+                                  try {
+                                    if (imageUrl) imageUrl = new URL(imageUrl, document.baseURI).href;
+                                  } catch (_) { imageUrl = ''; }
+                                  const firstImage = images.length ? images[0] : null;
+                                  const title = (a.innerText || a.getAttribute('aria-label') ||
+                                    a.getAttribute('title') || (firstImage ? firstImage.getAttribute('alt') : '') || '').trim();
+                                  return { url: a.href, title: title, imageUrl: imageUrl };
+                                } catch (_) {
+                                  return { url: a.href, title: (a.innerText || '').trim(), imageUrl: '' };
+                                }
+                              });
+                              if (window.ShowsBridge) ShowsBridge.onItems(JSON.stringify(items));
                             })();
                         """.trimIndent()
                         view.evaluateJavascript(script, null)
@@ -335,6 +347,8 @@ class ShowsActivity : Activity() {
                     readTimeout = 10000
                     instanceFollowRedirects = true
                     setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+                    setRequestProperty("Referer", "https://teleportal.ua/")
+                    setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
                 }
                 try {
                     connection.inputStream.use { bitmap = BitmapFactory.decodeStream(it) }
