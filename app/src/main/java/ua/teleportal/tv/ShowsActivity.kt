@@ -198,7 +198,9 @@ class ShowsActivity : Activity() {
                 }            }
             loadUrl(currentUrl)
         }
-        container.addView(webView, FrameLayout.LayoutParams(
+        // Keep the hidden WebView behind the visible catalogue UI.
+        // A full-screen WebView placed above the ScrollView can intercept remote/touch input.
+        container.addView(webView, 0, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
         ))
         showRootGenres()
