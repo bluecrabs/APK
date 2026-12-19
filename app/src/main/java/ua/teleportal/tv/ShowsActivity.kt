@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.util.LruCache
 import android.view.Gravity
+import android.widget.FrameLayout
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -60,6 +61,7 @@ class ShowsActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = bg
         window.navigationBarColor = bg
+        val container = FrameLayout(this)
         val scroll = ScrollView(this).apply { isFillViewport = true }
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -67,7 +69,10 @@ class ShowsActivity : Activity() {
             setBackgroundColor(bg)
         }
         scroll.addView(root)
-        setContentView(scroll)
+        container.addView(scroll, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
+        setContentView(container)
 
         root.addView(TextView(this).apply {
             text = "TELEPORTAL  TV  •  ШОУ"
@@ -95,7 +100,11 @@ class ShowsActivity : Activity() {
         root.addView(list)
 
         webView = WebView(this).apply {
-            visibility = View.INVISIBLE
+            // A real viewport lets lazy-loaded thumbnails enter the visible area.
+            alpha = 0.01f
+            isClickable = false
+            isFocusable = false
+            isFocusableInTouchMode = false
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.loadsImagesAutomatically = true
@@ -108,7 +117,16 @@ class ShowsActivity : Activity() {
                     view.postDelayed({
                         if (isFinishing || isDestroyed) return@postDelayed
                         val script = """
-                            (function() {
+                            (async function() {
+                              // Scroll through the page to trigger lazy loading and IntersectionObserver.
+                              const step = Math.max(300, Math.floor(window.innerHeight * 0.7));
+                              const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+                              for (let y = 0; y <= maxY; y += step) {
+                                window.scrollTo(0, y);
+                                await new Promise(resolve => setTimeout(resolve, 180));
+                              }
+                              window.scrollTo(0, 0);
+                              await new Promise(resolve => setTimeout(resolve, 350));
                               const links = Array.from(document.querySelectorAll('a[href]'));
                               const usable = value => {
                                 if (!value) return '';
@@ -180,7 +198,9 @@ class ShowsActivity : Activity() {
                 }            }
             loadUrl(currentUrl)
         }
-        root.addView(webView, LinearLayout.LayoutParams(1, 1))
+        container.addView(webView, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+        ))
         showRootGenres()
         root.isFocusableInTouchMode = true
         root.requestFocus()
