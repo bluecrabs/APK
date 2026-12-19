@@ -273,7 +273,14 @@ class ShowsActivity : Activity() {
                 val pathDepth = path.split('/').filter { it.isNotBlank() }.size
                 val currentDepth = currentPath.split('/').filter { it.isNotBlank() }.size
                 val expectedDepth = if (currentPath == "/ru/show") 4 else currentDepth + 1
-                if (pathDepth != expectedDepth) continue
+                // For nested navigation, accept only direct children of the current page.
+                // Depth alone also admits episodes from unrelated shows elsewhere on the site.
+                val isDirectChild = if (currentPath == "/ru/show") {
+                    pathDepth == expectedDepth
+                } else {
+                    path.startsWith("$currentPath/") && pathDepth == expectedDepth
+                }
+                if (!isDirectChild) continue
 
                 val title = item.optString("title").replace(Regex("\\s+"), " ").trim()
                 val imageUrl = item.optString("imageUrl").trim()
