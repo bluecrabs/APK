@@ -143,7 +143,8 @@ class ShowsActivity : Activity() {
                                 roots.forEach(visit);
                                 return out;
                               };
-                              const types = value => Array.isArray(value) ? value : [value];
+                              const types = value => (Array.isArray(value) ? value : [value]).map(type =>
+                                String(type || '').split('/').pop().toLowerCase());
                               const currentPath = location.pathname.replace(/\/+$/, '');
                               const depth = path => path.split('/').filter(Boolean).length;
                               const absolute = value => {
@@ -152,22 +153,34 @@ class ShowsActivity : Activity() {
                                   return u.protocol === 'https:' && u.hostname.endsWith('teleportal.ua') ? u.href : '';
                                 } catch (_) { return ''; }
                               };
+                              const isDirectEpisode = url => {
+                                if (!url) return false;
+                                const path = new URL(url).pathname.replace(/\/+$/, '');
+                                return path.startsWith(currentPath + '/') && depth(path) === depth(currentPath) + 1;
+                              };
                               let items = [];
-                              // Season pages expose the authoritative episode list as JSON-LD ItemList.
-                              const seasonList = parseLd(document).find(node =>
-                                types(node['@type']).includes('ItemList') && Array.isArray(node.itemListElement));
-                              if (seasonList) {
-                                const children = seasonList.itemListElement.map(entry => {
-                                  const obj = entry && (entry.item || entry);
-                                  const raw = obj && (obj['@id'] || obj.url);
-                                  const url = absolute(raw);
-                                  let title = String((obj && (obj.name || obj.title)) || entry.name || '').trim();
-                                  return {url, title, imageUrl: ''};
-                                }).filter(item => {
-                                  if (!item.url) return false;
-                                  const path = new URL(item.url).pathname.replace(/\/+$/, '');
-                                  return path.startsWith(currentPath + '/') && depth(path) === depth(currentPath) + 1;
-                                });
+                              // Inspect every JSON-LD ItemList and choose the one containing
+                              // direct children of this exact season, not simply the first list.
+                              const seasonLists = parseLd(document).filter(node =>
+                                types(node['@type']).includes('itemlist') && Array.isArray(node.itemListElement));
+                              const candidates = seasonLists.map(seasonList => seasonList.itemListElement.map(entry => {
+                                const obj = entry && (entry.item || entry);
+                                const raw = obj && (obj['@id'] || obj.url);
+                                const url = absolute(raw);
+                                const title = String((obj && (obj.name || obj.title)) || (entry && entry.name) || '').trim();
+                                return {url, title, imageUrl: ''};
+                              }).filter(item => isDirectEpisode(item.url)));
+                              let children = candidates.sort((x, y) => y.length - x.length)[0] || [];
+                              // If structured data is absent or malformed, use the season's
+                              // own direct episode links as a safe fallback.
+                              if (!children.length) {
+                                children = Array.from(document.querySelectorAll('a[href]')).map(a => ({
+                                  url: absolute(a.href),
+                                  title: (a.innerText || a.getAttribute('title') || a.getAttribute('aria-label') || '').trim(),
+                                  imageUrl: ''
+                                })).filter(item => isDirectEpisode(item.url));
+                              }
+                              if (children.length) {
                                 const hydrated = await Promise.all(children.map(async item => {
                                   try {
                                     const response = await fetch(item.url, {credentials:'same-origin'});
@@ -175,8 +188,8 @@ class ShowsActivity : Activity() {
                                     const html = await response.text();
                                     const doc = new DOMParser().parseFromString(html, 'text/html');
                                     const nodes = parseLd(doc);
-                                    const episode = nodes.find(node => types(node['@type']).includes('TVEpisode'));
-                                    const video = nodes.find(node => types(node['@type']).includes('VideoObject'));
+                                    const episode = nodes.find(node => types(node['@type']).includes('tvepisode'));
+                                    const video = nodes.find(node => types(node['@type']).includes('videoobject'));
                                     const thumbnail = video && video.thumbnailUrl;
                                     const image = Array.isArray(thumbnail) ? thumbnail[0] : thumbnail;
                                     return {
