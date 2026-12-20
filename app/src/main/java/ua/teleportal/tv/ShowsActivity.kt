@@ -127,69 +127,124 @@ class ShowsActivity : Activity() {
                               }
                               window.scrollTo(0, 0);
                               await new Promise(resolve => setTimeout(resolve, 350));
-                              const links = Array.from(document.querySelectorAll('a[href]'));
-                              const usable = value => {
-                                if (!value) return '';
-                                const candidate = String(value).trim().split(',')[0].trim().split(/\\s+/)[0];
-                                if (!candidate || /^(data:|blob:|about:)/i.test(candidate)) return '';
-                                if (/(placeholder|no[-_]?image|transparent|spacer|blank\\.gif)/i.test(candidate)) return '';
-                                return candidate;
-                              };
-                              const fromSet = value => {
-                                if (!value) return '';
-                                const parts = String(value).split(',');
-                                for (let i = parts.length - 1; i >= 0; i--) {
-                                  const candidate = usable(parts[i].trim().split(/\\s+/)[0]);
-                                  if (candidate) return candidate;
+                              const parseLd = doc => {
+                                const roots = [];
+                                for (const s of Array.from(doc.querySelectorAll('script[type="application/ld+json"]'))) {
+                                  try { roots.push(JSON.parse(s.textContent)); } catch (_) {}
                                 }
-                                return '';
+                                const out = [];
+                                const visit = value => {
+                                  if (!value) return;
+                                  if (Array.isArray(value)) { value.forEach(visit); return; }
+                                  if (typeof value !== 'object') return;
+                                  out.push(value);
+                                  if (value['@graph']) visit(value['@graph']);
+                                };
+                                roots.forEach(visit);
+                                return out;
                               };
-                              const items = links.map(a => {
+                              const types = value => Array.isArray(value) ? value : [value];
+                              const currentPath = location.pathname.replace(/\/+$/, '');
+                              const depth = path => path.split('/').filter(Boolean).length;
+                              const absolute = value => {
                                 try {
-                                  const card = a.closest('article, li, [class*="card"], [class*="item"]');
-                                  // Ищем превью только внутри собственной карточки ссылки.
-                                  // Нельзя подниматься к общему контейнеру списка: тогда
-                                  // картинка первой серии назначается соседним сериям.
-                                  const scope = card || a;
-                                  const images = Array.from(scope.querySelectorAll('img, picture source'));
-                                  let imageUrl = '';
-                                  for (const img of images) {
-                                    const candidates = [
-                                      img.getAttribute('data-src'),
-                                      img.getAttribute('data-original'),
-                                      img.getAttribute('data-lazy-src'),
-                                      img.getAttribute('data-fallback-src'),
-                                      fromSet(img.getAttribute('data-srcset')),
-                                      fromSet(img.getAttribute('srcset')),
-                                      img.getAttribute('src'),
-                                      img.currentSrc
-                                    ];
-                                    for (const candidate of candidates) {
-                                      imageUrl = usable(candidate);
-                                      if (imageUrl) break;
-                                    }
-                                    if (imageUrl) break;
-                                  }
-                                  if (!imageUrl && card) {
-                                    const nodes = [card, ...card.querySelectorAll('*')];
-                                    for (const node of nodes) {
-                                      const bg = window.getComputedStyle(node).backgroundImage;
-                                      const match = bg && bg.match(/url\\(["']?(.*?)["']?\\)/);
-                                      imageUrl = match ? usable(match[1]) : '';
-                                      if (imageUrl) break;
-                                    }
-                                  }
+                                  const u = new URL(value, location.href);
+                                  return u.protocol === 'https:' && u.hostname.endsWith('teleportal.ua') ? u.href : '';
+                                } catch (_) { return ''; }
+                              };
+                              let items = [];
+                              // Season pages expose the authoritative episode list as JSON-LD ItemList.
+                              const seasonList = parseLd(document).find(node =>
+                                types(node['@type']).includes('ItemList') && Array.isArray(node.itemListElement));
+                              if (seasonList) {
+                                const children = seasonList.itemListElement.map(entry => {
+                                  const obj = entry && (entry.item || entry);
+                                  const raw = obj && (obj['@id'] || obj.url);
+                                  const url = absolute(raw);
+                                  let title = String((obj && (obj.name || obj.title)) || entry.name || '').trim();
+                                  return {url, title, imageUrl: ''};
+                                }).filter(item => {
+                                  if (!item.url) return false;
+                                  const path = new URL(item.url).pathname.replace(/\/+$/, '');
+                                  return path.startsWith(currentPath + '/') && depth(path) === depth(currentPath) + 1;
+                                });
+                                const hydrated = await Promise.all(children.map(async item => {
                                   try {
-                                    if (imageUrl) imageUrl = new URL(imageUrl, document.baseURI).href;
-                                  } catch (_) { imageUrl = ''; }
-                                  const firstImage = images.length ? images[0] : null;
-                                  const title = (a.innerText || a.getAttribute('aria-label') ||
-                                    a.getAttribute('title') || (firstImage ? firstImage.getAttribute('alt') : '') || '').trim();
-                                  return { url: a.href, title: title, imageUrl: imageUrl };
-                                } catch (_) {
-                                  return { url: a.href, title: (a.innerText || '').trim(), imageUrl: '' };
-                                }
-                              });
+                                    const response = await fetch(item.url, {credentials:'same-origin'});
+                                    if (!response.ok) return item;
+                                    const html = await response.text();
+                                    const doc = new DOMParser().parseFromString(html, 'text/html');
+                                    const nodes = parseLd(doc);
+                                    const episode = nodes.find(node => types(node['@type']).includes('TVEpisode'));
+                                    const video = nodes.find(node => types(node['@type']).includes('VideoObject'));
+                                    const thumbnail = video && video.thumbnailUrl;
+                                    const image = Array.isArray(thumbnail) ? thumbnail[0] : thumbnail;
+                                    return {
+                                      url: item.url,
+                                      title: item.title || String((episode && episode.name) || '').trim(),
+                                      imageUrl: absolute(image)
+                                    };
+                                  } catch (_) { return item; }
+                                }));
+                                items = hydrated;
+                              } else {
+                                // Keep the existing link-based catalogue extraction for genres and shows.
+                                const links = Array.from(document.querySelectorAll('a[href]'));
+                                const usable = value => {
+                                  if (!value) return '';
+                                  const candidate = String(value).trim().split(',')[0].trim().split(/\s+/)[0];
+                                  if (!candidate || /^(data:|blob:|about:)/i.test(candidate)) return '';
+                                  if (/(placeholder|no[-_]?image|transparent|spacer|blank\.gif)/i.test(candidate)) return '';
+                                  return candidate;
+                                };
+                                const fromSet = value => {
+                                  if (!value) return '';
+                                  const parts = String(value).split(',');
+                                  for (let i = parts.length - 1; i >= 0; i--) {
+                                    const candidate = usable(parts[i].trim().split(/\s+/)[0]);
+                                    if (candidate) return candidate;
+                                  }
+                                  return '';
+                                };
+                                items = links.map(a => {
+                                  try {
+                                    const card = a.closest('article, li, [class*="card"], [class*="item"]');
+                                    const scope = card || a;
+                                    const images = Array.from(scope.querySelectorAll('img, picture source'));
+                                    let imageUrl = '';
+                                    for (const img of images) {
+                                      const candidates = [
+                                        img.getAttribute('data-src'), img.getAttribute('data-original'),
+                                        img.getAttribute('data-lazy-src'), img.getAttribute('data-fallback-src'),
+                                        fromSet(img.getAttribute('data-srcset')), fromSet(img.getAttribute('srcset')),
+                                        img.getAttribute('src'), img.currentSrc
+                                      ];
+                                      for (const candidate of candidates) {
+                                        imageUrl = usable(candidate);
+                                        if (imageUrl) break;
+                                      }
+                                      if (imageUrl) break;
+                                    }
+                                    if (!imageUrl && card) {
+                                      const nodes = [card, ...card.querySelectorAll('*')];
+                                      for (const node of nodes) {
+                                        const bg = window.getComputedStyle(node).backgroundImage;
+                                        const match = bg && bg.match(/url\(["']?(.*?)["']?\)/);
+                                        imageUrl = match ? usable(match[1]) : '';
+                                        if (imageUrl) break;
+                                      }
+                                    }
+                                    try { if (imageUrl) imageUrl = new URL(imageUrl, document.baseURI).href; }
+                                    catch (_) { imageUrl = ''; }
+                                    const firstImage = images.length ? images[0] : null;
+                                    const title = (a.innerText || a.getAttribute('aria-label') ||
+                                      a.getAttribute('title') || (firstImage ? firstImage.getAttribute('alt') : '') || '').trim();
+                                    return {url:a.href, title, imageUrl};
+                                  } catch (_) {
+                                    return {url:a.href, title:(a.innerText || '').trim(), imageUrl:''};
+                                  }
+                                });
+                              }
                               if (window.ShowsBridge) ShowsBridge.onItems(JSON.stringify(items));
                             })();
                         """.trimIndent()
