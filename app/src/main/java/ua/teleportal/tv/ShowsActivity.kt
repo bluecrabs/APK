@@ -111,6 +111,8 @@ class ShowsActivity : Activity() {
             addJavascriptInterface(object {
                 @JavascriptInterface
                 fun onItems(json: String) { runOnUiThread { showItems(json) } }
+                @JavascriptInterface
+                fun onDebug(message: String) { runOnUiThread { status.text = message } }
             }, "ShowsBridge")
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
@@ -127,6 +129,7 @@ class ShowsActivity : Activity() {
                               }
                               window.scrollTo(0, 0);
                               await new Promise(resolve => setTimeout(resolve, 350));
+                              if (window.ShowsBridge) ShowsBridge.onDebug("Диагностика: страница загружена, запускаю разбор…");
                               const parseLd = doc => {
                                 const roots = [];
                                 for (const s of Array.from(doc.querySelectorAll('script[type="application/ld+json"]'))) {
@@ -258,7 +261,15 @@ class ShowsActivity : Activity() {
                                   }
                                 });
                               }
-                              if (window.ShowsBridge) ShowsBridge.onItems(JSON.stringify(items));
+                              if (window.ShowsBridge) {
+                                const ldCount = document.querySelectorAll('script[type="application/ld+json"]').length;
+                                const listCount = seasonLists.length;
+                                const fallbackCount = children.length;
+                                ShowsBridge.onDebug("Диагностика: JSON-LD=" + ldCount +
+                                  "; ItemList=" + listCount + "; выпусков=" + fallbackCount +
+                                  "; передано=" + items.length + "; URL=" + location.pathname);
+                                ShowsBridge.onItems(JSON.stringify(items));
+                              }
                             })();
                         """.trimIndent()
                         view.evaluateJavascript(script, null)
@@ -364,7 +375,7 @@ class ShowsActivity : Activity() {
         list.removeAllViews()
         addButton(list, "← Назад") { goBack() }
         if (items.isEmpty()) {
-            status.text = "Список не найден. Можно открыть страницу сайта."
+            status.text = "Список не найден. Диагностика выше: проверьте URL и количество элементов."
             addButton(list, "Открыть страницу Teleportal") {
                 startActivity(Intent(this, ChannelWebActivity::class.java)
                     .putExtra(ChannelWebActivity.EXTRA_URL, currentUrl))
