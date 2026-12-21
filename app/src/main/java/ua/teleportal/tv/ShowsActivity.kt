@@ -339,11 +339,7 @@ class ShowsActivity : Activity() {
                                 const listCount = seasonLists.length;
                                 const fallbackCount = children.length;
                                 // Render catalogue first; post diagnostics last so showItems()
-                                // cannot overwrite the diagnostic line with its empty-list status.
                                 ShowsBridge.onItems(JSON.stringify(items));
-                                ShowsBridge.onDebug("Диагностика: JSON-LD=" + ldCount +
-                                  "; ItemList=" + listCount + "; выпусков=" + fallbackCount +
-                                  "; передано=" + items.length + "; URL=" + location.pathname);
                               }
                             })();
                         """.trimIndent()
