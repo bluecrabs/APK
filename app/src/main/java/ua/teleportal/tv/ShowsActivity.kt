@@ -168,10 +168,12 @@ class ShowsActivity : Activity() {
                                   (isGenrePage || path.startsWith(currentPath + '/'));
                               };
                               let items = [];
-                              // Inspect every JSON-LD ItemList and choose the one containing
-                              // direct children of this exact season, not simply the first list.
-                              const seasonLists = parseLd(document).filter(node =>
-                                types(node['@type']).includes('itemlist') && Array.isArray(node.itemListElement));
+                              const pageDepth = depth(currentPath);
+                              // ItemList contains episode links only on an actual season page.
+                              // Genre and show pages contain show/season cards and must use
+                              // their own direct DOM links instead.
+                              const seasonLists = pageDepth >= 5 ? parseLd(document).filter(node =>
+                                types(node['@type']).includes('itemlist') && Array.isArray(node.itemListElement)) : [];
                               const candidates = seasonLists.map(seasonList => seasonList.itemListElement.map(entry => {
                                 const obj = entry && (entry.item || entry);
                                 const raw = obj && (obj['@id'] || obj.url);
@@ -189,7 +191,7 @@ class ShowsActivity : Activity() {
                                   imageUrl: ''
                                 })).filter(item => isDirectEpisode(item.url));
                               }
-                              if (children.length) {
+                              if (children.length && pageDepth >= 5) {
                                 const hydrated = await Promise.all(children.map(async item => {
                                   try {
                                     const response = await fetch(item.url, {credentials:'same-origin'});
@@ -269,7 +271,6 @@ class ShowsActivity : Activity() {
                               }
                               // Fill show logos from each show's own page, and season cards
                               // from the first episode's real VideoObject thumbnail.
-                              const pageDepth = depth(currentPath);
                               const getImageValue = value => {
                                 if (Array.isArray(value)) {
                                   for (const entry of value) {
@@ -306,7 +307,6 @@ class ShowsActivity : Activity() {
                               };
                               if (pageDepth === 3 && currentPath.startsWith('/ru/show/')) {
                                 items = await Promise.all(items.map(async item => {
-                                  if (item.imageUrl) return item;
                                   try {
                                     const doc = await fetchDoc(item.url);
                                     if (!doc) return item;
