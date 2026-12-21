@@ -159,7 +159,13 @@ class ShowsActivity : Activity() {
                               const isDirectEpisode = url => {
                                 if (!url) return false;
                                 const path = new URL(url).pathname.replace(/\/+$/, '');
-                                return path.startsWith(currentPath + '/') && depth(path) === depth(currentPath) + 1;
+                                const currentDepth = depth(currentPath);
+                                // Genre pages are virtual filters: their show URLs are not
+                                // nested beneath /realiti or /gumor, but are one level deeper
+                                // under /show/<channel>/<show>.
+                                const isGenrePage = currentDepth === 3 && currentPath.startsWith('/ru/show/');
+                                return depth(path) === currentDepth + 1 &&
+                                  (isGenrePage || path.startsWith(currentPath + '/'));
                               };
                               let items = [];
                               // Inspect every JSON-LD ItemList and choose the one containing
@@ -356,7 +362,11 @@ class ShowsActivity : Activity() {
                 val expectedDepth = if (currentPath == "/ru/show") 4 else currentDepth + 1
                 // For nested navigation, accept only direct children of the current page.
                 // Depth alone also admits episodes from unrelated shows elsewhere on the site.
-                val isDirectChild = if (currentPath == "/ru/show") {
+                val isGenrePage = currentPath.startsWith("/ru/show/") &&
+                    currentDepth == 3
+                val isDirectChild = if (currentPath == "/ru/show" || isGenrePage) {
+                    // Genre pages are virtual categories; their show URLs are not
+                    // children of /realiti, /gumor, etc. Match the next catalogue level.
                     pathDepth == expectedDepth
                 } else {
                     path.startsWith("$currentPath/") && pathDepth == expectedDepth
