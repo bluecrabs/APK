@@ -24,6 +24,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 class ShowsActivity : Activity() {
@@ -38,6 +41,8 @@ class ShowsActivity : Activity() {
     private val imageCache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
+    private val diskCacheLock = Any()
+    private val maxDiskCacheBytes = 100L * 1024L * 1024L
     private val genres = listOf(
         Genre("Реалити", "realiti", 35), Genre("Юмор", "gumor", 19),
         Genre("Игры", "igry", 19), Genre("Семья и социальные истории", "simya-ta-sotsialni-istoriyi", 16),
@@ -511,10 +516,15 @@ class ShowsActivity : Activity() {
 
 
     private fun addCatalogItem(parent: GridLayout, item: CatalogItem, watched: Boolean, action: () -> Unit) {
+        val density = resources.displayMetrics.density
+        val dp: (Int) -> Int = { value -> (value * density).toInt() }
+        // Four columns: calculate a 16:9 thumbnail area from the real available width.
+        val innerWidth = (resources.displayMetrics.widthPixels - dp(72) - dp(56)) / 4 - dp(16)
+        val thumbnailHeight = (innerWidth.coerceAtLeast(dp(100)) * 9) / 16
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(8, 8, 8, 8)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             setBackgroundColor(panel)
             isFocusable = true
             isFocusableInTouchMode = true
@@ -522,26 +532,51 @@ class ShowsActivity : Activity() {
             setOnClickListener { action() }
         }
         val thumbnail = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
+            // Fit the complete artwork inside a 16:9 frame instead of cropping faces.
+            scaleType = ImageView.ScaleType.FIT_CENTER
             setBackgroundColor(Color.rgb(12, 20, 35))
             contentDescription = item.title
         }
-        card.addView(thumbnail, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 142))
+        card.addView(thumbnail, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, thumbnailHeight))
         val label = TextView(this).apply {
             text = (if (watched) "✓  " else "") + item.title
             textSize = 16f
             gravity = Gravity.CENTER
             setTextColor(if (watched) Color.rgb(70, 220, 170) else Color.WHITE)
             maxLines = 2
-            setPadding(8, 10, 8, 8)
+            setPadding(dp(8), dp(10), dp(8), dp(8))
         }
-        card.addView(label, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 66))
+        card.addView(label, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(66)))
+        val cardHeight = thumbnailHeight + dp(66) + dp(16)
         val lp = GridLayout.LayoutParams(
             GridLayout.spec(GridLayout.UNDEFINED, 1f),
             GridLayout.spec(GridLayout.UNDEFINED, 1f)
-        ).apply { width = 0; height = 224; setMargins(7, 7, 7, 7) }
+        ).apply { width = 0; height = cardHeight; setMargins(dp(7), dp(7), dp(7), dp(7)) }
         parent.addView(card, lp)
         if (item.imageUrl.isNotBlank()) loadThumbnail(item.imageUrl, thumbnail)
+    }
+
+    private fun thumbnailCacheFile(imageUrl: String): File {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(imageUrl.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val directory = File(cacheDir, "show_thumbnails")
+        if (!directory.exists()) directory.mkdirs()
+        return File(directory, "$digest.img")
+    }
+
+    private fun trimThumbnailCache() {
+        synchronized(diskCacheLock) {
+            val directory = File(cacheDir, "show_thumbnails")
+            val files = directory.listFiles()?.filter { it.isFile } ?: return
+            var total = files.sumOf { it.length() }
+            if (total <= maxDiskCacheBytes) return
+            for (file in files.sortedBy { it.lastModified() }) {
+                if (total <= maxDiskCacheBytes) break
+                val size = file.length()
+                if (file.delete()) total -= size
+            }
+        }
     }
 
     private fun loadThumbnail(imageUrl: String, target: ImageView) {
@@ -554,18 +589,39 @@ class ShowsActivity : Activity() {
         imageExecutor.execute {
             var bitmap: Bitmap? = null
             try {
-                val connection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 8000
-                    readTimeout = 10000
-                    instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
-                    setRequestProperty("Referer", "https://teleportal.ua/")
-                    setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
+                val diskFile = thumbnailCacheFile(imageUrl)
+                synchronized(diskCacheLock) {
+                    if (diskFile.exists()) {
+                        bitmap = BitmapFactory.decodeFile(diskFile.absolutePath)
+                        if (bitmap != null) diskFile.setLastModified(System.currentTimeMillis())
+                        else diskFile.delete()
+                    }
                 }
-                try {
-                    connection.inputStream.use { bitmap = BitmapFactory.decodeStream(it) }
-                } finally {
-                    connection.disconnect()
+                if (bitmap == null) {
+                    val connection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 8000
+                        readTimeout = 10000
+                        instanceFollowRedirects = true
+                        setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36")
+                        setRequestProperty("Referer", "https://teleportal.ua/")
+                        setRequestProperty("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
+                    }
+                    try {
+                        connection.inputStream.use { input ->
+                            val bytes = input.readBytes()
+                            if (bytes.size <= 15 * 1024 * 1024) {
+                                bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                if (bitmap != null) {
+                                    synchronized(diskCacheLock) {
+                                        FileOutputStream(diskFile).use { it.write(bytes) }
+                                    }
+                                }
+                            }
+                        }
+                    } finally {
+                        connection.disconnect()
+                    }
+                    trimThumbnailCache()
                 }
                 bitmap?.let { imageCache.put(imageUrl, it) }
             } catch (_: Exception) { }
