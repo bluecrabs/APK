@@ -57,6 +57,7 @@ class ShowsActivity : Activity() {
     private var currentUrl = "https://teleportal.ua/ru/show"
     private val backStack = ArrayList<String>()
     private var showAllRequested = false
+    private var refreshAfterReturn = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -359,6 +360,19 @@ class ShowsActivity : Activity() {
         showRootGenres()
         root.isFocusableInTouchMode = true
         root.requestFocus()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        refreshAfterReturn = true
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (refreshAfterReturn && ::webView.isInitialized && !isFinishing) {
+            refreshAfterReturn = false
+            webView.reload()
+        }
     }
 
     private fun showRootGenres() {
