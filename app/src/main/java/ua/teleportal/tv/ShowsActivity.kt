@@ -17,6 +17,7 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.GridLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import org.json.JSONArray
@@ -111,8 +112,6 @@ class ShowsActivity : Activity() {
             addJavascriptInterface(object {
                 @JavascriptInterface
                 fun onItems(json: String) { runOnUiThread { showItems(json) } }
-                @JavascriptInterface
-                fun onDebug(message: String) { runOnUiThread { status.text = message } }
             }, "ShowsBridge")
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
@@ -129,7 +128,6 @@ class ShowsActivity : Activity() {
                               }
                               window.scrollTo(0, 0);
                               await new Promise(resolve => setTimeout(resolve, 350));
-                              if (window.ShowsBridge) ShowsBridge.onDebug("Диагностика: страница загружена, запускаю разбор…");
                               const parseLd = doc => {
                                 const roots = [];
                                 for (const s of Array.from(doc.querySelectorAll('script[type="application/ld+json"]'))) {
@@ -365,7 +363,7 @@ class ShowsActivity : Activity() {
 
     private fun showRootGenres() {
         list.removeAllViews()
-        addButton(list, "Все шоу • открыть список передач") {
+        addButton(list, "Все шоу") {
             showAllRequested = true
             status.text = "Загружаем все передачи…"
             list.removeAllViews()
@@ -379,11 +377,30 @@ class ShowsActivity : Activity() {
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 20, 0, 10)
         })
+        val grid = GridLayout(this).apply { columnCount = 4; useDefaultMargins = false }
         genres.forEach { genre ->
-            addButton(list, "${genre.title}  •  ${genre.count}") {
-                navigate("https://teleportal.ua/ru/show/${genre.slug}")
+            val card = TextView(this).apply {
+                text = genre.title
+                textSize = 18f
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                setPadding(14, 14, 14, 14)
+                setBackgroundColor(panel)
+                isFocusable = true
+                isFocusableInTouchMode = true
+                setOnFocusChangeListener { v, focused ->
+                    v.setBackgroundColor(if (focused) accent else panel)
+                    (v as TextView).setTextColor(if (focused) Color.BLACK else Color.WHITE)
+                }
+                setOnClickListener { navigate("https://teleportal.ua/ru/show/${genre.slug}") }
             }
+            val lp = GridLayout.LayoutParams(
+                GridLayout.spec(GridLayout.UNDEFINED, 1f),
+                GridLayout.spec(GridLayout.UNDEFINED, 1f)
+            ).apply { width = 0; height = 190; setMargins(7, 7, 7, 7) }
+            grid.addView(card, lp)
         }
+        list.addView(grid)
     }
 
     private fun navigate(url: String) {
@@ -448,14 +465,14 @@ class ShowsActivity : Activity() {
         } catch (_: Exception) { }
 
         if (currentUrl == "https://teleportal.ua/ru/show") {
-            status.text = "Все передачи • ${items.size}"
+            status.text = "Все передачи"
         } else {
-            status.text = "Найдено элементов: ${items.size}"
+            status.text = ""
         }
         list.removeAllViews()
         addButton(list, "← Назад") { goBack() }
         if (items.isEmpty()) {
-            status.text = "Список не найден. Диагностика выше: проверьте URL и количество элементов."
+            status.text = "Пока нет доступных элементов"
             addButton(list, "Открыть страницу Teleportal") {
                 startActivity(Intent(this, ChannelWebActivity::class.java)
                     .putExtra(ChannelWebActivity.EXTRA_URL, currentUrl))
@@ -463,60 +480,57 @@ class ShowsActivity : Activity() {
             return
         }
 
+        val grid = GridLayout(this).apply { columnCount = 4; useDefaultMargins = false }
         items.forEach { (_, item) ->
-            addCatalogItem(list, item) {
-                val url = item.url
-                val path = android.net.Uri.parse(url).path.orEmpty().lowercase()
-                val last = android.net.Uri.parse(url).lastPathSegment.orEmpty().lowercase()
-                val isEpisode = last.contains("vypusk") || last.contains("vipusk") ||
-                    last.contains("episode") || path.contains("/vypusk-") || path.contains("/vipusk-")
+            val path = android.net.Uri.parse(item.url).path.orEmpty().lowercase()
+            val last = android.net.Uri.parse(item.url).lastPathSegment.orEmpty().lowercase()
+            val isEpisode = last.contains("vypusk") || last.contains("vipusk") ||
+                last.contains("episode") || path.contains("/vypusk-") || path.contains("/vipusk-")
+            val watched = isEpisode && getSharedPreferences("watch_progress", MODE_PRIVATE)
+                .getBoolean("watched_${item.url.hashCode()}", false)
+            addCatalogItem(grid, item, watched) {
                 if (isEpisode) {
                     startActivity(Intent(this, ChannelWebActivity::class.java)
-                        .putExtra(ChannelWebActivity.EXTRA_URL, url))
-                } else {
-                    navigate(url)
-                }
+                        .putExtra(ChannelWebActivity.EXTRA_URL, item.url)
+                        .putExtra(ChannelWebActivity.EXTRA_EPISODE_URL, item.url))
+                } else navigate(item.url)
             }
         }
+        list.addView(grid)
     }
 
 
-    private fun addCatalogItem(parent: LinearLayout, item: CatalogItem, action: () -> Unit) {
-        // Всегда создаём одинаковую карточку с местом под превью.
-        // Если адрес изображения не найден или загрузка не удалась,
-        // остаётся аккуратная тёмная заглушка, а не карточка без картинки.
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, 7)
+    private fun addCatalogItem(parent: GridLayout, item: CatalogItem, watched: Boolean, action: () -> Unit) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(8, 8, 8, 8)
+            setBackgroundColor(panel)
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setOnFocusChangeListener { v, focused -> v.setBackgroundColor(if (focused) Color.rgb(35, 65, 91) else panel) }
+            setOnClickListener { action() }
         }
         val thumbnail = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            setBackgroundColor(panel)
+            setBackgroundColor(Color.rgb(12, 20, 35))
             contentDescription = item.title
         }
-        row.addView(thumbnail, LinearLayout.LayoutParams(182, 102).apply { rightMargin = 10 })
-        val button = Button(this).apply {
-            text = item.title
-            textSize = 17f
-            minHeight = 58
-            isAllCaps = false
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(22, 8, 22, 8)
-            setTextColor(Color.WHITE)
-            setBackgroundTintList(android.content.res.ColorStateList.valueOf(panel))
-            setOnFocusChangeListener { view, focused ->
-                view.setBackgroundTintList(android.content.res.ColorStateList.valueOf(if (focused) accent else panel))
-                (view as Button).setTextColor(if (focused) Color.BLACK else Color.WHITE)
-            }
-            setOnClickListener { action() }
-            isFocusable = true
-            isFocusableInTouchMode = true
+        card.addView(thumbnail, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 142))
+        val label = TextView(this).apply {
+            text = (if (watched) "✓  " else "") + item.title
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(if (watched) Color.rgb(70, 220, 170) else Color.WHITE)
+            maxLines = 2
+            setPadding(8, 10, 8, 8)
         }
-        row.addView(button, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        parent.addView(row, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ))
+        card.addView(label, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 66))
+        val lp = GridLayout.LayoutParams(
+            GridLayout.spec(GridLayout.UNDEFINED, 1f),
+            GridLayout.spec(GridLayout.UNDEFINED, 1f)
+        ).apply { width = 0; height = 224; setMargins(7, 7, 7, 7) }
+        parent.addView(card, lp)
         if (item.imageUrl.isNotBlank()) loadThumbnail(item.imageUrl, thumbnail)
     }
 
