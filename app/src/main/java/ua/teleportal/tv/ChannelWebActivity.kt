@@ -87,7 +87,8 @@ class ChannelWebActivity : Activity() {
                             mainHandler.removeCallbacks(unavailableCheck)
                             startActivity(Intent(this@ChannelWebActivity, PlayerActivity::class.java)
                                 .putExtra(PlayerActivity.EXTRA_URL, streamUrl)
-                                .putExtra("ua.teleportal.tv.HLS_HEADERS", JSONObject(headers).toString()))
+                                .putExtra("ua.teleportal.tv.HLS_HEADERS", JSONObject(headers).toString())
+                                .putExtra(PlayerActivity.EXTRA_EPISODE_URL, intent.getStringExtra(EXTRA_EPISODE_URL).orEmpty()))
                             finish()
                         }
                     }
@@ -153,15 +154,6 @@ class ChannelWebActivity : Activity() {
                 textSize = 23f
                 gravity = Gravity.CENTER
                 setTextColor(Color.WHITE)
-            }, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ))
-            addView(TextView(this@ChannelWebActivity).apply {
-                text = "Если серия отсутствует на сервере, здесь появится сообщение."
-                textSize = 15f
-                gravity = Gravity.CENTER
-                setTextColor(Color.rgb(170, 185, 205))
-                setPadding(0, 14, 0, 0)
             }, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ))
@@ -231,5 +223,6 @@ class ChannelWebActivity : Activity() {
 
     companion object {
         const val EXTRA_URL = "ua.teleportal.tv.CHANNEL_URL"
+        const val EXTRA_EPISODE_URL = "ua.teleportal.tv.EPISODE_URL"
     }
 }
