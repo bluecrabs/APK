@@ -267,6 +267,75 @@ class ShowsActivity : Activity() {
                                   }
                                 });
                               }
+                              // Fill show logos from each show's own page, and season cards
+                              // from the first episode's real VideoObject thumbnail.
+                              const pageDepth = depth(currentPath);
+                              const getImageValue = value => {
+                                if (Array.isArray(value)) {
+                                  for (const entry of value) {
+                                    const found = getImageValue(entry);
+                                    if (found) return found;
+                                  }
+                                  return '';
+                                }
+                                if (typeof value === 'string') return absolute(value);
+                                if (value && typeof value === 'object') return absolute(value.url || value.contentUrl || value['@id'] || '');
+                                return '';
+                              };
+                              const getMetaImage = doc =>
+                                absolute((doc.querySelector('meta[property="og:image"]') || {}).content ||
+                                  (doc.querySelector('meta[name="twitter:image"]') || {}).content || '');
+                              const getFirstEpisodeUrl = doc => {
+                                const lists = parseLd(doc).filter(node =>
+                                  types(node['@type']).includes('itemlist') && Array.isArray(node.itemListElement));
+                                for (const node of lists) {
+                                  for (const entry of node.itemListElement) {
+                                    const obj = entry && (entry.item || entry);
+                                    const url = absolute(obj && (obj['@id'] || obj.url));
+                                    if (url) return url;
+                                  }
+                                }
+                                const link = Array.from(doc.querySelectorAll('a[href]')).find(a =>
+                                  /\/(vypusk|vipusk|episode)[-\/]/i.test(new URL(a.href).pathname));
+                                return link ? absolute(link.href) : '';
+                              };
+                              const fetchDoc = async url => {
+                                const response = await fetch(url, {credentials:'same-origin'});
+                                if (!response.ok) return null;
+                                return new DOMParser().parseFromString(await response.text(), 'text/html');
+                              };
+                              if (pageDepth === 3 && currentPath.startsWith('/ru/show/')) {
+                                items = await Promise.all(items.map(async item => {
+                                  if (item.imageUrl) return item;
+                                  try {
+                                    const doc = await fetchDoc(item.url);
+                                    if (!doc) return item;
+                                    const nodes = parseLd(doc);
+                                    const series = nodes.find(node => types(node['@type']).some(t =>
+                                      ['tvseries','creativework','tvshow'].includes(t)));
+                                    const logo = series && (series.logo || series.image);
+                                    const imageUrl = getImageValue(logo) || getMetaImage(doc);
+                                    return {...item, imageUrl};
+                                  } catch (_) { return item; }
+                                }));
+                              } else if (pageDepth === 4 && currentPath.startsWith('/ru/show/')) {
+                                items = await Promise.all(items.map(async item => {
+                                  if (item.imageUrl) return item;
+                                  try {
+                                    const seasonDoc = await fetchDoc(item.url);
+                                    if (!seasonDoc) return item;
+                                    const firstEpisodeUrl = getFirstEpisodeUrl(seasonDoc);
+                                    if (!firstEpisodeUrl) return {...item, imageUrl:getMetaImage(seasonDoc)};
+                                    const episodeDoc = await fetchDoc(firstEpisodeUrl);
+                                    if (!episodeDoc) return {...item, imageUrl:getMetaImage(seasonDoc)};
+                                    const video = parseLd(episodeDoc).find(node =>
+                                      types(node['@type']).includes('videoobject'));
+                                    const imageUrl = getImageValue(video && video.thumbnailUrl) ||
+                                      getMetaImage(seasonDoc);
+                                    return {...item, imageUrl};
+                                  } catch (_) { return item; }
+                                }));
+                              }
                               if (window.ShowsBridge) {
                                 const ldCount = document.querySelectorAll('script[type="application/ld+json"]').length;
                                 const listCount = seasonLists.length;
