@@ -128,7 +128,7 @@ class ChannelWebActivity : Activity() {
                                 "return 'no';}catch(e){return 'no';}})();"
                         ) { result ->
                             if (result == "\"yes\"") {
-                                (overlay.getChildAt(0) as? TextView)?.text =
+                                (this@ChannelWebActivity.overlay.getChildAt(0) as? TextView)?.text =
                                     "Подключаем видео…"
                                 mainHandler.removeCallbacks(unavailableCheck)
                                 mainHandler.postDelayed(unavailableCheck, 15000)
