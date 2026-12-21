@@ -17,6 +17,8 @@ import org.json.JSONObject
 
 class PlayerActivity : Activity() {
     private var player: ExoPlayer? = null
+    private var episodeKey: String = ""
+    private var playbackFinished = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -30,6 +32,11 @@ class PlayerActivity : Activity() {
             finish()
             return
         }
+
+        episodeKey = intent.getStringExtra(EXTRA_EPISODE_URL).orEmpty()
+        val prefs = getSharedPreferences("watch_progress", MODE_PRIVATE)
+        val progressKey = if (episodeKey.isNotBlank()) "position_${episodeKey.hashCode()}" else ""
+        val savedPosition = if (progressKey.isNotBlank()) prefs.getLong(progressKey, 0L) else 0L
 
         val frame = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val view = PlayerView(this).apply {
@@ -59,6 +66,15 @@ class PlayerActivity : Activity() {
             .also { exo ->
                 view.player = exo
                 exo.addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_ENDED && episodeKey.isNotBlank()) {
+                            playbackFinished = true
+                            prefs.edit()
+                                .putBoolean("watched_${episodeKey.hashCode()}", true)
+                                .remove(progressKey)
+                                .apply()
+                        }
+                    }
                     override fun onPlayerError(error: PlaybackException) {
                         Toast.makeText(
                             this@PlayerActivity,
@@ -69,18 +85,28 @@ class PlayerActivity : Activity() {
                 })
                 exo.setMediaItem(MediaItem.fromUri(url))
                 exo.prepare()
+                if (savedPosition > 5000L) exo.seekTo(savedPosition)
                 exo.playWhenReady = true
             }
     }
 
     override fun onStop() {
         super.onStop()
-        player?.release()
+        player?.let { exo ->
+            if (episodeKey.isNotBlank() && !playbackFinished &&
+                exo.playbackState != Player.STATE_ENDED && exo.currentPosition > 5000L) {
+                getSharedPreferences("watch_progress", MODE_PRIVATE).edit()
+                    .putLong("position_${episodeKey.hashCode()}", exo.currentPosition)
+                    .apply()
+            }
+            exo.release()
+        }
         player = null
     }
 
     companion object {
         const val EXTRA_URL = "ua.teleportal.tv.HLS_URL"
         const val EXTRA_HEADERS = "ua.teleportal.tv.HLS_HEADERS"
+        const val EXTRA_EPISODE_URL = "ua.teleportal.tv.EPISODE_URL"
     }
 }
