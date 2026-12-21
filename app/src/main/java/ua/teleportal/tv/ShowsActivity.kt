@@ -320,7 +320,6 @@ class ShowsActivity : Activity() {
                                 }));
                               } else if (pageDepth === 4 && currentPath.startsWith('/ru/show/')) {
                                 items = await Promise.all(items.map(async item => {
-                                  if (item.imageUrl) return item;
                                   try {
                                     const seasonDoc = await fetchDoc(item.url);
                                     if (!seasonDoc) return item;
