@@ -91,7 +91,7 @@ class MainActivity : Activity() {
         val lp = GridLayout.LayoutParams(
             GridLayout.spec(GridLayout.UNDEFINED, 1f),
             GridLayout.spec(GridLayout.UNDEFINED, 1f)
-        ).apply { width = 0; height = 250; setMargins(10, 10, 10, 10) }
+        ).apply { width = 250; height = 250; setMargins(10, 10, 10, 10) }
         parent.addView(card, lp)
     }
 }
