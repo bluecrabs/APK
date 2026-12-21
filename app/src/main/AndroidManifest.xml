@@ -12,6 +12,11 @@
         android:theme="@style/AppTheme"
         android:supportsRtl="true">
         <activity
+            android:name=".LiveActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+        <activity
             android:name=".PlayerActivity"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
             android:exported="false"
