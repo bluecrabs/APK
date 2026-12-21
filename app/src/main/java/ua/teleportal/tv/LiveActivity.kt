@@ -121,7 +121,7 @@ class LiveActivity : Activity() {
                         channelContainer.removeAllViews()
                         if (items.isEmpty()) {
                             status.text = "Страница открылась, но ссылки каталога не найдены."
-                            channelContainer.addView(TextView(this@MainActivity).apply {
+                            channelContainer.addView(TextView(this@LiveActivity).apply {
                                 text = "Не удалось прочитать список из отображённой страницы. Нужен отдельный источник данных Teleportal."
                                 setTextColor(Color.LTGRAY)
                                 textSize = 15f
